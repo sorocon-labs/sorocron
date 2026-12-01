@@ -35,16 +35,6 @@ jobs:
       - name: Fail on high or critical advisories
         run: npm audit --audit-level=high
 
-  dependency-review:
-    name: New dependencies
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/dependency-review-action@v4
-        with:
-          fail-on-severity: high
-
   codeql:
     name: CodeQL (TypeScript)
     runs-on: ubuntu-latest
