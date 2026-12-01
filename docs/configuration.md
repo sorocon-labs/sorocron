@@ -1,0 +1,57 @@
+# Configuration
+
+The TypeScript keeper, the CLI and the deploy and demo scripts read environment variables, usually from `keeper-bot/.env` (see `keeper-bot/.env.example`). The Rust keeper reads the subset marked below, so one `.env` works for both.
+
+## Network
+
+| Variable | Default | Rust keeper | Notes |
+|---|---|---|---|
+| `STELLAR_NETWORK` | `testnet` | yes | `testnet`, `mainnet` or `local` (stellar/quickstart on :8000) |
+| `STELLAR_RPC_URL` | public RPC for testnet and local | yes | Required on mainnet |
+| `STELLAR_RPC_URLS` | | no | Several endpoints, most preferred first; the keeper fails over between them. Replaces `STELLAR_RPC_URL` |
+| `SOROCRON_CONTRACT_ID` | from `deployments/<network>.json` | yes | Set by `npm run deploy` |
+| `FRIENDBOT_URL` | network default | no | Used by `deploy` to fund new keys |
+
+## Keys
+
+| Variable | Default | Rust keeper | Notes |
+|---|---|---|---|
+| `STELLAR_SECRET_KEY` | | yes | The staked keeper. Receives fees and signs. Required except for dry runs |
+| `CHANNEL_SECRET_KEYS` | | no | Comma-separated channel accounts that pay network fees, so several batches can be in flight |
+
+## Execution
+
+| Variable | Default | Rust keeper | Notes |
+|---|---|---|---|
+| `POLL_INTERVAL_MS` | `10000` | yes | Time between ticks |
+| `BATCH_SIZE` | `10` | yes | Jobs per `execute_batch` (1 to 20) |
+| `MIN_PROFIT_STROOPS` | `0` | yes | Skip batches whose XLM fees do not beat the network cost by this much |
+| `MAX_COST_PER_JOB_STROOPS` | `10000000` | yes | When fees are paid in another token, the most network cost per job a batch may have. `0` sends any batch |
+| `FEE_PERCENTILE` | `p70` | no | Inclusion fee bid from recent Soroban fees, raised after failed sends |
+| `MAX_INCLUSION_FEE` | `100000` | no | Ceiling for that bid, in stroops |
+| `INCLUSION_FEE` | `1000` | Rust only | Flat inclusion fee on top of the simulated resource fee |
+| `RESYNC_EVERY_TICKS` | `360` | no | Reload every job from scratch, as a safety net for the event index |
+| `MAX_RESTORE_FEE_STROOPS` | off | no | Restore a target's archived state when it costs at most this |
+| `TOPUP_STAKE_TO_XLM` | off | no | Stake up to this whenever the keeper holds less |
+
+## Monitoring and alerts
+
+| Variable | Default | Rust keeper | Notes |
+|---|---|---|---|
+| `METRICS_PORT` | `9464` (TypeScript), off (Rust) | yes | Serves `/metrics` and `/healthz`. `0` or empty disables |
+| `LOG_FORMAT` | `text` | no | `json` for one JSON object per line |
+| `MIN_BALANCE_XLM` | `5` | no | Warn when the keeper's or a channel's balance drops below this |
+| `ALERT_WEBHOOK_URL` | | no | Post alerts to a webhook |
+| `ALERT_FORMAT` | `generic` | no | `discord`, `slack` or `generic` |
+| `ALERT_COOLDOWN_MS` | `3600000` | no | Each alert repeats at most once per cooldown |
+| `MONITOR_OWNER` | | no | Whose jobs `sorocron jobs monitor` watches from docker-compose |
+
+## Deploy script
+
+| Variable | Notes |
+|---|---|
+| `UNBONDING_PERIOD_SECONDS` | Unbonding period for a fresh deployment (CI sets it short for the stake lifecycle test) |
+
+## Dashboard
+
+The dashboard takes no environment variables. It always uses testnet: `NETWORK = TESTNET` in `app/src/state/registry.tsx`, with the addresses from `deployments/testnet.json`.

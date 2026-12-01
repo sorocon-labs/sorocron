@@ -4,6 +4,9 @@
 
 # Getting started
 
+- [Install](install.md)
+- [Configuration](configuration.md)
+- [Troubleshooting](troubleshooting.md)
 - [Automate your first contract](tutorial.md)
 - [Stellar CLI walkthrough](cli.md)
 
@@ -33,6 +36,16 @@
 
 - [TypeScript SDK](reference/sdk.md)
 - [React hooks](reference/react.md)
+
+# Modules
+
+- [contracts](modules/contracts.md)
+- [examples](modules/examples.md)
+- [keeper](modules/keeper.md)
+- [sdk](modules/sdk.md)
+- [app](modules/app.md)
+- [deploy](modules/deploy.md)
+- [devx](modules/devx.md)
 
 ---
 

@@ -1,9 +1,10 @@
 # SoroCron
 
-**Decentralized automation for Soroban smart contracts on Stellar.**
+**SoroCron gives Soroban developers scheduled and conditional contract calls, run by an open network of staked keepers, so a protocol does not need its own cron server. It builds on the official Stellar tooling (the Stellar CLI, `@stellar/stellar-sdk`, Stellar RPC) and adds the automation layer they do not provide.**
 
 [![CI](https://github.com/sorocon-labs/sorocron/actions/workflows/ci.yml/badge.svg)](https://github.com/sorocon-labs/sorocron/actions/workflows/ci.yml)
 [![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fsorocon-labs.github.io%2Fsorocron%2Fcoverage.json)](https://github.com/sorocon-labs/sorocron/actions/workflows/ci.yml)
+[![Security](https://github.com/sorocon-labs/sorocron/actions/workflows/security.yml/badge.svg)](https://github.com/sorocon-labs/sorocron/actions/workflows/security.yml)
 [![Docs](https://img.shields.io/badge/docs-mdBook-informational)](https://sorocon-labs.github.io/sorocron/docs/)
 ![Soroban SDK](https://img.shields.io/badge/soroban--sdk-28.0.0-blue)
 ![Version](https://img.shields.io/badge/version-0.3.0-orange)
@@ -90,7 +91,23 @@ interval: 86400
 
 Keepers check daily and extend your contract's instance and code TTL whenever it drops below the threshold. [Details and limitations →](docs/architecture.md#ttl-guardian)
 
+## Modules
+
+| Module | Paths | Docs |
+|---|---|---|
+| contracts | `contracts/registry`, `executor`, `ttl-guardian`, `testkit`, `bench` | [docs/modules/contracts.md](docs/modules/contracts.md) |
+| examples | `contracts/examples`, `integration-tests` | [docs/modules/examples.md](docs/modules/examples.md) |
+| keeper | `keeper-bot`, `keeper-rs` | [docs/modules/keeper.md](docs/modules/keeper.md) |
+| sdk | `packages/sdk`, `packages/react` | [docs/modules/sdk.md](docs/modules/sdk.md) |
+| app | `app` | [docs/modules/app.md](docs/modules/app.md) |
+| deploy | `deploy`, `deployments`, keeper Docker image | [docs/modules/deploy.md](docs/modules/deploy.md) |
+| devx | `.github`, `scripts`, `book`, `docs` | [docs/modules/devx.md](docs/modules/devx.md) |
+
+Each module has a `module:<name>` label on issues and PRs.
+
 ## Quick start
+
+The full walkthrough is in [docs/install.md](docs/install.md).
 
 **Requirements:** [Rust](https://rustup.rs) (stable), the [Stellar CLI](https://developers.stellar.org/docs/tools/cli) v25.2+ and Node.js 20+.
 
@@ -156,6 +173,23 @@ docker compose -f keeper-bot/docker-compose.yml up --build
 Prefer Rust? [`keeper-rs`](keeper-rs) is a standalone keeper that reads the same
 environment variables. For systemd, Kubernetes and Helm setups, alerting and
 key management, see [Running a keeper in production](docs/guides/keeper-deployment.md).
+
+### Configuration
+
+The keepers, CLI and scripts read environment variables, usually from `keeper-bot/.env`. The ones you will set first:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `STELLAR_SECRET_KEY` | none | The staked keeper's key; receives fees and signs |
+| `STELLAR_NETWORK` | `testnet` | `testnet`, `mainnet` or `local` |
+| `STELLAR_RPC_URL` / `STELLAR_RPC_URLS` | public testnet RPC | One endpoint, or several with failover (TypeScript keeper) |
+| `SOROCRON_CONTRACT_ID` | from `deployments/<network>.json` | Registry address |
+| `POLL_INTERVAL_MS` | `10000` | Time between keeper ticks |
+| `BATCH_SIZE` | `10` | Jobs per `execute_batch` (1 to 20) |
+| `MIN_PROFIT_STROOPS` | `0` | Skip batches whose fees do not cover the network cost |
+| `METRICS_PORT` | `9464` | Prometheus `/metrics` and `/healthz` |
+
+Every variable, including channel accounts, fee bidding, restores, stake top-ups and alerts, is in [docs/configuration.md](docs/configuration.md).
 
 No Stellar CLI is needed; the scripts use `@stellar/stellar-sdk`. With the [Stellar CLI](https://developers.stellar.org/docs/tools/cli) you can call the registry directly:
 
@@ -242,6 +276,8 @@ scripts/                   interface/size snapshots and docs site assembly
 
 The [documentation site](https://sorocon-labs.github.io/sorocron/docs/) collects these:
 
+- Setup: [install](docs/install.md), [configuration](docs/configuration.md), [troubleshooting](docs/troubleshooting.md)
+- Modules: [contracts](docs/modules/contracts.md), [examples](docs/modules/examples.md), [keeper](docs/modules/keeper.md), [sdk](docs/modules/sdk.md), [app](docs/modules/app.md), [deploy](docs/modules/deploy.md), [devx](docs/modules/devx.md)
 - Getting started: [first automated contract](docs/tutorial.md), [Stellar CLI walkthrough](docs/cli.md)
 - Tutorials: [dollar-cost averaging](docs/tutorials/dca.md), [a DEX limit order](docs/tutorials/limit-order.md), [example contracts](contracts/examples/README.md)
 - Design: [architecture](docs/architecture.md), [resource costs](docs/costs.md), [security model](docs/security.md), [threat model](docs/threat-model.md)
@@ -265,11 +301,11 @@ The [documentation site](https://sorocon-labs.github.io/sorocron/docs/) collects
 - [x] **M5: Developer experience.** Typed TypeScript SDK, React hooks, web dashboard, job management CLI, Rust keeper, examples and tutorials, docs site
 - [ ] **M6: Mainnet.** ~~Invariant and fuzz testing, threat model~~ (v0.3), external audit, mainnet deployment
 
-See the [changelog](CHANGELOG.md) for what shipped in each release. Open work is tracked in [issues](https://github.com/sorocon-labs/sorocron/issues), labelled by area and complexity.
+See the [changelog](CHANGELOG.md) for what shipped in each release. Open work is tracked in [issues](https://github.com/sorocon-labs/sorocron/issues), indexed by module and effort in [ISSUES.md](ISSUES.md).
 
 ## Contributing
 
-Contributions are welcome, including through [Drips Wave](https://www.drips.network/wave). Read [CONTRIBUTING.md](CONTRIBUTING.md), pick an issue labelled `good first issue` or `complexity: *`, and comment to get assigned. Please follow the [code of conduct](CODE_OF_CONDUCT.md).
+Contributions are welcome, including through [Drips Wave](https://www.drips.network/wave) (issues labelled `Stellar Wave`). Read [CONTRIBUTING.md](CONTRIBUTING.md), pick an issue from [ISSUES.md](ISSUES.md) or the `good first issue` label, and comment to get assigned before you start. Please follow the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Security
 
