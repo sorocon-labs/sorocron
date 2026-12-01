@@ -1,0 +1,33 @@
+# Turns the "Module" dropdown on the issue forms into the matching label.
+name: Issue module label
+
+on:
+  issues:
+    types: [opened, edited]
+
+permissions:
+  issues: write
+
+jobs:
+  label:
+    name: Apply module label
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v9
+        with:
+          script: |
+            // The body is untrusted: it is only matched against an allowlist.
+            const known = ['contracts', 'examples', 'keeper', 'sdk', 'app', 'deploy', 'devx']
+              .map((m) => `module:${m}`);
+            const body = context.payload.issue.body || '';
+            const match = body.match(/^### Module\s*\n+\s*(module:[a-z-]+)/m);
+            if (!match || !known.includes(match[1])) {
+              core.info('no module selected in the issue form');
+              return;
+            }
+            await github.rest.issues.addLabels({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.payload.issue.number,
+              labels: [match[1]],
+            });
