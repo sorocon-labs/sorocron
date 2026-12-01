@@ -7,8 +7,8 @@ ignore = [
     # Only the native host links it (tests, bench); contract WASM does not.
     "RUSTSEC-2026-0387",
     # curve25519-dalek 4.x AVX-512 scalar multiplication bug; patched only in
-    # 5.1. Reached through ed25519-dalek in soroban-env-host, again only in
-    # the native host. The keeper signs with ed25519-dalek on hosts without
-    # the AVX-512 backend enabled by default.
+    # 5.1. Reached through ed25519-dalek in soroban-env-host's native host.
+    # keeper-rs also signs with ed25519-dalek 2 (dalek 4); move it to a
+    # patched release once ed25519-dalek ships one.
     "RUSTSEC-2026-0620",
 ]
