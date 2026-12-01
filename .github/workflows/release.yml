@@ -40,7 +40,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32v1-none
-      - uses: stellar/stellar-cli@v28.1.0
+      - uses: stellar/stellar-cli@v30.0.1
       - run: stellar contract build
       - name: Collect contracts and checksums
         run: |
@@ -134,7 +134,7 @@ jobs:
       redeploy: ${{ steps.check.outputs.redeploy }}
     steps:
       - uses: actions/checkout@v7
-      - uses: stellar/stellar-cli@v28.1.0
+      - uses: stellar/stellar-cli@v30.0.1
       - id: check
         env:
           FORCE: ${{ github.event_name == 'push' || inputs.redeploy == true }}
@@ -180,7 +180,7 @@ jobs:
         with:
           targets: wasm32v1-none
       - uses: Swatinem/rust-cache@v2
-      - uses: stellar/stellar-cli@v28.1.0
+      - uses: stellar/stellar-cli@v30.0.1
       - run: stellar contract build
       - uses: actions/setup-node@v7
         with:
