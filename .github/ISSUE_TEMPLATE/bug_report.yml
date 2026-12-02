@@ -1,0 +1,58 @@
+name: Bug report
+description: Something in SoroCron behaves differently from what the docs say
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Security problems go to a private advisory instead (see SECURITY.md).
+  - type: dropdown
+    id: module
+    attributes:
+      label: Module
+      description: Which part of SoroCron is affected? The matching module label is added automatically.
+      options:
+        - module:contracts
+        - module:examples
+        - module:keeper
+        - module:sdk
+        - module:app
+        - module:deploy
+        - module:devx
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened
+      description: What you saw, including error codes, contract errors or log lines.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Deploy with `npm run deploy -w sorocron-keeper-bot`
+        2. Run `npm run cli -w sorocron-keeper-bot -- jobs create ...`
+        3. See error
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      value: |
+        - SoroCron version or commit:
+        - Network (local, testnet, mainnet):
+        - stellar-cli version:
+        - Node version (keeper, SDK, app):
+        - OS:
+    validations:
+      required: false

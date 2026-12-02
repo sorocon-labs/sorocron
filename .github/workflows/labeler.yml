@@ -1,0 +1,21 @@
+# Applies module:* labels to PRs from the paths they touch (.github/labeler.yml).
+name: Labeler
+
+# pull_request_target so PRs from forks get a token that can label. Safe here:
+# labeler never checks out or runs the PR's code, it only reads the file list.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  label:
+    name: Apply module labels
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/labeler@v6
+        with:
+          sync-labels: true

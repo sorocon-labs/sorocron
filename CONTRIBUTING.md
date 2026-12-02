@@ -6,45 +6,50 @@ SoroCron is deliberately structured with clear module boundaries so multiple con
 
 ---
 
-## Subsystem Map
+## Modules
 
-Find the area that matches your contribution. Keep changes scoped to their designated paths:
+SoroCron is split into seven modules. Every issue and PR carries one `module:*` label, and the labeler adds it to PRs from the paths they touch ([`.github/labeler.yml`](.github/labeler.yml)).
 
-| Subsystem | Paths | Scope & Responsibilities |
+| Label | Paths | What it covers |
 |---|---|---|
-| **Core Registry** | `contracts/registry/` | Job scheduling, execution interval rules, keeper staking & reward accounting |
-| **Execution Engine** | `contracts/executor/` | Contract call dispatcher, gas enforcement, and caller authentication |
-| **TTL Guardian** | `contracts/ttl-guardian/` | Automated storage TTL renewal and persistent state rent maintenance |
-| **Example Workloads** | `contracts/examples/` | Reference recurring task contracts (e.g. DCA, auto-compound, batch payments) |
-| **Keeper Daemon** | `keeper-bot/` | TypeScript daemon: Horizon event poller, execution scheduler, tx signer |
-| **Deployments** | `deployments/` | Network configurations, contract addresses, WASM artifacts, and deploy scripts |
-| **Documentation** | `docs/` | Architecture decision records, threat models, API specs, and tutorials |
+| `module:contracts` | `contracts/registry`, `contracts/executor`, `contracts/ttl-guardian`, `contracts/testkit`, `contracts/bench`, `contracts/interfaces` | Job registry, scheduling, keeper staking and fees, the fund-less executor, the TTL Guardian, shared test helpers and cost benchmarks |
+| `module:examples` | `contracts/examples`, `integration-tests`, `docs/tutorials` | Example targets and resolvers (DCA, vesting, limit orders, oracles), Soroswap replays, tutorials |
+| `module:keeper` | `keeper-bot`, `keeper-rs` | The TypeScript keeper and CLI, and the Rust keeper |
+| `module:sdk` | `packages/sdk`, `packages/react` | `@sorocron/sdk` client, schedule and argument builders, errors, events; `@sorocron/react` hooks |
+| `module:app` | `app` | The web dashboard (Vite, React, Freighter) |
+| `module:deploy` | `deploy`, `deployments`, `keeper-bot/Dockerfile` | Helm, Kubernetes, systemd, Prometheus alerts, Grafana dashboard, deployed addresses |
+| `module:devx` | `.github`, `scripts`, `book`, `docs`, `justfile` | CI, snapshot and release scripts, the docs site, contributor tooling |
+
+Module docs live in [`docs/modules/`](docs/modules).
 
 ---
 
 ## Rules of the Road
 
-1. **Stay within your subsystem**: Avoid touching contracts when working on the `keeper-bot`, and vice-versa.
+1. **Stay within your module.** Avoid touching contracts when working on a keeper issue, and the other way round. If an issue really needs two modules, say so in the PR.
 2. **Core contract changes are delicate**:
    - `contracts/registry/src/errors.rs` codes are strictly **append-only**. Never renumber or reuse an error code; external clients and keepers depend on them.
    - Storage data keys (`storage.rs`) are immutable in structure. Document any schema changes in `docs/architecture.md`.
-3. **Keep PRs atomic**: One issue per PR. Do not bundle refactoring or unrelated formatting changes with new features or bugfixes.
-4. **Preserve cross-boundary contracts**: If you modify contract events in `events.rs`, ensure `keeper-bot` event parsers and types are updated in tandem.
+   - A change to a contract's functions, errors or events changes its snapshot in `contracts/interfaces/`. Rerun `stellar contract build && scripts/contract-snapshots.sh` and commit the result so reviewers see the diff.
+3. **One issue per PR.** Do not bundle refactoring or unrelated formatting changes with features or fixes.
+4. **Preserve cross-boundary contracts**: if you change events in `events.rs`, update the SDK's `registryEvents.ts` and the keepers in the same PR.
 
 ---
 
-## Picking an Issue & Drips Guidelines
+## Picking an Issue
 
-1. Browse [open issues](../../issues). Labels indicate domain and complexity:
-   - `good first issue`: small, well-defined, great for your first Soroban PR.
-   - `complexity: trivial` / `complexity: medium` / `complexity: high`: estimated scope.
-   - `area: contracts` / `area: keeper-bot` / `area: examples` / `area: sdk` / `area: docs`.
-2. **Comment on the issue to request assignment before you start.**
-   - Maintainers officially assign contributors using `/assign @username`.
-   - If you can no longer work on an assigned issue, comment `/unassign` or `/release` so another contributor can take it over.
-   - *Note:* Unassigned PRs for already-assigned issues may be closed without review.
-3. If participating through **Drips Waves**, issues must be assigned by a maintainer before work begins to comply with wave limits and reward allocation.
-4. If you are blocked or stuck for more than 48 hours, please post an update on the issue so maintainers can assist.
+1. Browse [open issues](../../issues) or the index in [ISSUES.md](ISSUES.md), which groups them by module and effort. Labels:
+   - `module:*`: which part of the code.
+   - `trivial` / `medium` / `high`: estimated effort, not importance.
+   - `bug` / `enhancement`: the kind of change.
+   - `good first issue`: one or two files and an obvious finished state.
+   - `Stellar Wave`: eligible for the Drips Stellar Wave.
+2. **Comment on the issue to claim it, then wait to be assigned before you start.** A maintainer assigns with `/assign @username`. Comment `/unassign` if you can no longer work on it.
+   - PRs for issues assigned to someone else may be closed without review.
+   - Drips Wave issues must be assigned by a maintainer before work begins, to respect wave limits and reward allocation.
+3. **Check for overlap.** Some issues touch the same files (ISSUES.md notes these). If yours overlaps an issue someone else holds, coordinate on the issue before opening a PR.
+4. If you are blocked for more than 48 hours, post an update on the issue.
+5. Put `Closes #N` in the PR description so the issue closes when it merges.
 
 ---
 
@@ -134,12 +139,15 @@ cargo clippy --all-targets -- -D warnings
 # 2. Contract Test Suite
 cargo test
 
-# 3. Keeper Bot Typecheck
-cd keeper-bot && npm run typecheck && cd ..
+# 3. TypeScript (SDK, React hooks, keeper, app) from the repo root
+npm ci
+npm run typecheck
+npm test
 ```
 
 - **Commit Messages**: Use short, imperative titles (e.g. `feat(registry): add two-step admin transfer`, `fix(keeper): handle missing horizon cursor`).
-- **Linking Issues**: Include `Closes #123` or `Fixes #123` in your PR description.
+- **Linking Issues**: Include `Closes #123` in your PR description.
+- **Changelog**: Add a line under `[Unreleased]` in `CHANGELOG.md` for anything a user, keeper operator or integrator would notice.
 - **Test Coverage**: Any contract logic change must have unit tests covering both the happy path and failure/unauthorized paths in `src/test.rs`.
 
 ---

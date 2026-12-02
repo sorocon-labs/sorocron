@@ -3,3 +3,6 @@ contact_links:
   - name: Report a security vulnerability
     url: https://github.com/sorocon-labs/sorocron/security/advisories/new
     about: Please report vulnerabilities privately, not as public issues.
+  - name: Issue index (ISSUES.md)
+    url: https://github.com/sorocon-labs/sorocron/blob/main/ISSUES.md
+    about: Every open backlog issue, grouped by module and effort. Check it before filing a duplicate.
