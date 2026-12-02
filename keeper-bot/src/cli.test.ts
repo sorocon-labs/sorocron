@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { scValToNative } from "@stellar/stellar-sdk";
 import { details, table } from "./format.js";
-import { parseArgSpec, parseDaily, parseDuration, parseTime, parseWeekly } from "./parse.js";
+import { JOB_STATUSES, parseArgSpec, parseDaily, parseDuration, parseStatus, parseTime, parseWeekly } from "./parse.js";
 
 describe("CLI parsing", () => {
   it("parses durations", () => {
@@ -28,6 +28,12 @@ describe("CLI parsing", () => {
     expect(scValToNative(parseArgSpec("symbol:hello"))).toBe("hello");
     expect(() => parseArgSpec("7")).toThrow(/type:value/);
     expect(() => parseArgSpec("float:1.5")).toThrow(/type:value/);
+  });
+
+  it("parses job statuses and rejects typos", () => {
+    for (const status of JOB_STATUSES) expect(parseStatus(status)).toBe(status);
+    expect(parseStatus(" Paused ")).toBe("paused");
+    expect(() => parseStatus("paues")).toThrow(/Unknown status "paues" \(use one of: due, scheduled/);
   });
 
   it("parses times", () => {
