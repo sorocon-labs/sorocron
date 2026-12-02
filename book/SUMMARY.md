@@ -19,6 +19,16 @@
 # Concepts
 
 - [Architecture](architecture.md)
+- [Decision records](adr/README.md)
+  - [001: The executor split](adr/001-executor-split.md)
+  - [002: Job spec and state](adr/002-job-spec-and-state.md)
+  - [003: Charging failed runs](adr/003-charge-failed-runs.md)
+  - [004: Assigned keeper windows](adr/004-assigned-keeper-windows.md)
+  - [005: No stake for missed windows](adr/005-no-stake-for-missed-windows.md)
+  - [006: Upgrade timelock](adr/006-upgrade-timelock.md)
+  - [007: Chaining in the registry](adr/007-chaining-in-the-registry.md)
+  - [008: The TTL Guardian as a job](adr/008-ttl-guardian-as-a-job.md)
+  - [Template](adr/000-template.md)
 - [Resource costs](costs.md)
 
 # Security

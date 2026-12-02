@@ -280,7 +280,7 @@ The [documentation site](https://sorocon-labs.github.io/sorocron/docs/) collects
 - Modules: [contracts](docs/modules/contracts.md), [examples](docs/modules/examples.md), [keeper](docs/modules/keeper.md), [sdk](docs/modules/sdk.md), [app](docs/modules/app.md), [deploy](docs/modules/deploy.md), [devx](docs/modules/devx.md)
 - Getting started: [first automated contract](docs/tutorial.md), [Stellar CLI walkthrough](docs/cli.md)
 - Tutorials: [dollar-cost averaging](docs/tutorials/dca.md), [a DEX limit order](docs/tutorials/limit-order.md), [example contracts](contracts/examples/README.md)
-- Design: [architecture](docs/architecture.md), [resource costs](docs/costs.md), [security model](docs/security.md), [threat model](docs/threat-model.md)
+- Design: [architecture](docs/architecture.md), [decision records](docs/adr/README.md), [resource costs](docs/costs.md), [security model](docs/security.md), [threat model](docs/threat-model.md)
 - Keepers: [keeper and CLI](keeper-bot/README.md), [Rust keeper](keeper-rs/README.md), [production deployment](docs/guides/keeper-deployment.md)
 - Integrating: [TypeScript SDK](packages/sdk/README.md), [React hooks](packages/react/README.md)
 

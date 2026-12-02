@@ -33,6 +33,8 @@ sequenceDiagram
     Registry->>Token: transfer(registry → keeper, fee_per_run)
 ```
 
+Why it is built this way, and what was rejected, is in the [decision records](adr/README.md).
+
 ## Data model
 
 | Key | Storage | Contents |
