@@ -300,13 +300,13 @@ pub enum Error {
     UpgradeNotReady = 34,
     NoPendingOwner = 35,
 }
-#[soroban_sdk::contractevent(topics = ["upgraded"])]
+#[soroban_sdk::contractevent(topics = ["upgraded"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct Upgraded {
     pub wasm_hash: soroban_sdk::BytesN<32>,
     pub previous_version: u32,
 }
-#[soroban_sdk::contractevent(topics = ["job_funded"])]
+#[soroban_sdk::contractevent(topics = ["job_funded"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct JobFunded {
     #[topic]
@@ -315,12 +315,12 @@ pub struct JobFunded {
     pub amount: i128,
     pub balance: i128,
 }
-#[soroban_sdk::contractevent(topics = ["paused_set"])]
+#[soroban_sdk::contractevent(topics = ["paused_set"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct PausedSet {
     pub paused: bool,
 }
-#[soroban_sdk::contractevent(topics = ["job_created"])]
+#[soroban_sdk::contractevent(topics = ["job_created"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct JobCreated {
     #[topic]
@@ -331,7 +331,7 @@ pub struct JobCreated {
     pub fee_per_run: i128,
     pub deposit: i128,
 }
-#[soroban_sdk::contractevent(topics = ["job_updated"])]
+#[soroban_sdk::contractevent(topics = ["job_updated"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct JobUpdated {
     #[topic]
@@ -341,17 +341,17 @@ pub struct JobUpdated {
     pub max_runs: u32,
     pub end_at: u64,
 }
-#[soroban_sdk::contractevent(topics = ["max_args_set"])]
+#[soroban_sdk::contractevent(topics = ["max_args_set"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct MaxArgsSet {
     pub max_args: u32,
 }
-#[soroban_sdk::contractevent(topics = ["executor_set"])]
+#[soroban_sdk::contractevent(topics = ["executor_set"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct ExecutorSet {
     pub executor: soroban_sdk::Address,
 }
-#[soroban_sdk::contractevent(topics = ["job_executed"])]
+#[soroban_sdk::contractevent(topics = ["job_executed"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct JobExecuted {
     #[topic]
@@ -367,39 +367,39 @@ pub struct JobExecuted {
     pub failures: u32,
     pub result_hash: soroban_sdk::BytesN<32>,
 }
-#[soroban_sdk::contractevent(topics = ["min_stake_set"])]
+#[soroban_sdk::contractevent(topics = ["min_stake_set"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct MinStakeSet {
     pub min_stake: i128,
 }
-#[soroban_sdk::contractevent(topics = ["admin_changed"])]
+#[soroban_sdk::contractevent(topics = ["admin_changed"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct AdminChanged {
     pub previous: soroban_sdk::Address,
     pub new_admin: soroban_sdk::Address,
 }
-#[soroban_sdk::contractevent(topics = ["job_active_set"])]
+#[soroban_sdk::contractevent(topics = ["job_active_set"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct JobActiveSet {
     #[topic]
     pub job_id: u64,
     pub active: bool,
 }
-#[soroban_sdk::contractevent(topics = ["job_cancelled"])]
+#[soroban_sdk::contractevent(topics = ["job_cancelled"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct JobCancelled {
     #[topic]
     pub job_id: u64,
     pub refund: i128,
 }
-#[soroban_sdk::contractevent(topics = ["job_exhausted"])]
+#[soroban_sdk::contractevent(topics = ["job_exhausted"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct JobExhausted {
     #[topic]
     pub job_id: u64,
     pub balance: i128,
 }
-#[soroban_sdk::contractevent(topics = ["job_withdrawn"])]
+#[soroban_sdk::contractevent(topics = ["job_withdrawn"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct JobWithdrawn {
     #[topic]
@@ -407,7 +407,7 @@ pub struct JobWithdrawn {
     pub amount: i128,
     pub balance: i128,
 }
-#[soroban_sdk::contractevent(topics = ["keeper_staked"])]
+#[soroban_sdk::contractevent(topics = ["keeper_staked"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct KeeperStaked {
     #[topic]
@@ -415,43 +415,43 @@ pub struct KeeperStaked {
     pub amount: i128,
     pub total: i128,
 }
-#[soroban_sdk::contractevent(topics = ["admin_proposed"])]
+#[soroban_sdk::contractevent(topics = ["admin_proposed"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct AdminProposed {
     pub current: soroban_sdk::Address,
     pub proposed: soroban_sdk::Address,
 }
-#[soroban_sdk::contractevent(topics = ["target_halt_set"])]
+#[soroban_sdk::contractevent(topics = ["target_halt_set"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct TargetHaltSet {
     #[topic]
     pub target: soroban_sdk::Address,
     pub halted: bool,
 }
-#[soroban_sdk::contractevent(topics = ["job_deactivated"])]
+#[soroban_sdk::contractevent(topics = ["job_deactivated"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct JobDeactivated {
     #[topic]
     pub job_id: u64,
     pub failures: u32,
 }
-#[soroban_sdk::contractevent(topics = ["max_failures_set"])]
+#[soroban_sdk::contractevent(topics = ["max_failures_set"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct MaxFailuresSet {
     pub max_failures: u32,
 }
-#[soroban_sdk::contractevent(topics = ["min_interval_set"])]
+#[soroban_sdk::contractevent(topics = ["min_interval_set"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct MinIntervalSet {
     pub min_interval: u64,
 }
-#[soroban_sdk::contractevent(topics = ["protocol_fee_set"])]
+#[soroban_sdk::contractevent(topics = ["protocol_fee_set"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct ProtocolFeeSet {
     pub protocol_fee_bps: u32,
     pub treasury: Option<soroban_sdk::Address>,
 }
-#[soroban_sdk::contractevent(topics = ["job_owner_changed"])]
+#[soroban_sdk::contractevent(topics = ["job_owner_changed"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct JobOwnerChanged {
     #[topic]
@@ -459,32 +459,32 @@ pub struct JobOwnerChanged {
     pub previous: soroban_sdk::Address,
     pub new_owner: soroban_sdk::Address,
 }
-#[soroban_sdk::contractevent(topics = ["keeper_unbonding"])]
+#[soroban_sdk::contractevent(topics = ["keeper_unbonding"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct KeeperUnbonding {
     #[topic]
     pub keeper: soroban_sdk::Address,
     pub withdrawable_at: u64,
 }
-#[soroban_sdk::contractevent(topics = ["keeper_withdrawn"])]
+#[soroban_sdk::contractevent(topics = ["keeper_withdrawn"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct KeeperWithdrawn {
     #[topic]
     pub keeper: soroban_sdk::Address,
     pub amount: i128,
 }
-#[soroban_sdk::contractevent(topics = ["upgrade_delay_set"])]
+#[soroban_sdk::contractevent(topics = ["upgrade_delay_set"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct UpgradeDelaySet {
     pub upgrade_delay: u64,
 }
-#[soroban_sdk::contractevent(topics = ["upgrade_proposed"])]
+#[soroban_sdk::contractevent(topics = ["upgrade_proposed"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct UpgradeProposed {
     pub wasm_hash: soroban_sdk::BytesN<32>,
     pub available_at: u64,
 }
-#[soroban_sdk::contractevent(topics = ["job_owner_proposed"])]
+#[soroban_sdk::contractevent(topics = ["job_owner_proposed"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct JobOwnerProposed {
     #[topic]
@@ -492,22 +492,22 @@ pub struct JobOwnerProposed {
     pub owner: soroban_sdk::Address,
     pub proposed: soroban_sdk::Address,
 }
-#[soroban_sdk::contractevent(topics = ["keeper_windows_set"])]
+#[soroban_sdk::contractevent(topics = ["keeper_windows_set"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct KeeperWindowsSet {
     pub grace_period: u64,
 }
-#[soroban_sdk::contractevent(topics = ["upgrade_cancelled"])]
+#[soroban_sdk::contractevent(topics = ["upgrade_cancelled"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct UpgradeCancelled {
     pub wasm_hash: soroban_sdk::BytesN<32>,
 }
-#[soroban_sdk::contractevent(topics = ["unbonding_epoch_set"])]
+#[soroban_sdk::contractevent(topics = ["unbonding_epoch_set"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct UnbondingEpochSet {
     pub unbonding_epoch: u64,
 }
-#[soroban_sdk::contractevent(topics = ["keeper_missed_window"])]
+#[soroban_sdk::contractevent(topics = ["keeper_missed_window"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct KeeperMissedWindow {
     #[topic]
@@ -515,7 +515,7 @@ pub struct KeeperMissedWindow {
     pub job_id: u64,
     pub ran_by: soroban_sdk::Address,
 }
-#[soroban_sdk::contractevent(topics = ["admin_proposal_cancelled"])]
+#[soroban_sdk::contractevent(topics = ["admin_proposal_cancelled"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct AdminProposalCancelled {
     pub current: soroban_sdk::Address,

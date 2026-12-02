@@ -60,7 +60,7 @@ Module docs live in [`docs/modules/`](docs/modules).
 ```bash
 # Rust + WebAssembly target for Soroban
 rustup target add wasm32v1-none
-# Stellar CLI v25.2+ builds the contract WASM (soroban-sdk 28 requires it)
+# Stellar CLI v30+ builds the contract WASM (soroban-sdk 30 requires it)
 cargo install --locked stellar-cli
 rustup component add rustfmt clippy
 
