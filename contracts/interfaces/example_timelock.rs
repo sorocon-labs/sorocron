@@ -37,13 +37,13 @@ pub enum Error {
     EtaTooSoon = 1,
     UnknownCall = 2,
 }
-#[soroban_sdk::contractevent(topics = ["call_expired"])]
+#[soroban_sdk::contractevent(topics = ["call_expired"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct CallExpired {
     #[topic]
     pub id: u64,
 }
-#[soroban_sdk::contractevent(topics = ["call_executed"])]
+#[soroban_sdk::contractevent(topics = ["call_executed"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct CallExecuted {
     #[topic]

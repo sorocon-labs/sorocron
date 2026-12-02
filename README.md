@@ -6,7 +6,7 @@
 [![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fsorocon-labs.github.io%2Fsorocron%2Fcoverage.json)](https://github.com/sorocon-labs/sorocron/actions/workflows/ci.yml)
 [![Security](https://github.com/sorocon-labs/sorocron/actions/workflows/security.yml/badge.svg)](https://github.com/sorocon-labs/sorocron/actions/workflows/security.yml)
 [![Docs](https://img.shields.io/badge/docs-mdBook-informational)](https://sorocon-labs.github.io/sorocron/docs/)
-![Soroban SDK](https://img.shields.io/badge/soroban--sdk-28.0.0-blue)
+![Soroban SDK](https://img.shields.io/badge/soroban--sdk-30.0.0-blue)
 ![Version](https://img.shields.io/badge/version-0.3.0-orange)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
@@ -109,11 +109,11 @@ Each module has a `module:<name>` label on issues and PRs.
 
 The full walkthrough is in [docs/install.md](docs/install.md).
 
-**Requirements:** [Rust](https://rustup.rs) (stable), the [Stellar CLI](https://developers.stellar.org/docs/tools/cli) v25.2+ and Node.js 20+.
+**Requirements:** [Rust](https://rustup.rs) (stable), the [Stellar CLI](https://developers.stellar.org/docs/tools/cli) v30+ and Node.js 20+.
 
 ```bash
 rustup target add wasm32v1-none
-# Stellar CLI v25.2+ builds the contract WASM (soroban-sdk 28 requires it)
+# Stellar CLI v30+ builds the contract WASM (soroban-sdk 30 requires it)
 cargo install --locked stellar-cli
 
 # Contracts: test and build

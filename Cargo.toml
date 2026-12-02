@@ -53,7 +53,7 @@ license = "MIT"
 repository = "https://github.com/sorocon-labs/sorocron"
 
 [workspace.dependencies]
-soroban-sdk = "29.0.1"
+soroban-sdk = "30.0.0"
 proptest = "1.9"
 
 # Debug builds (tests, clippy, coverage): dependencies build without debug
