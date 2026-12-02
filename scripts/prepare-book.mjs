@@ -19,6 +19,9 @@ const github = "https://github.com/sorocon-labs/sorocron";
 /** Repository path -> path in the book. */
 const chapters = {
   "book/introduction.md": "introduction.md",
+  "docs/install.md": "install.md",
+  "docs/configuration.md": "configuration.md",
+  "docs/troubleshooting.md": "troubleshooting.md",
   "docs/tutorial.md": "tutorial.md",
   "docs/cli.md": "cli.md",
   "docs/tutorials/dca.md": "tutorials/dca.md",
@@ -33,6 +36,13 @@ const chapters = {
   "docs/guides/keeper-deployment.md": "guides/keeper-deployment.md",
   "packages/sdk/README.md": "reference/sdk.md",
   "packages/react/README.md": "reference/react.md",
+  "docs/modules/contracts.md": "modules/contracts.md",
+  "docs/modules/examples.md": "modules/examples.md",
+  "docs/modules/keeper.md": "modules/keeper.md",
+  "docs/modules/sdk.md": "modules/sdk.md",
+  "docs/modules/app.md": "modules/app.md",
+  "docs/modules/deploy.md": "modules/deploy.md",
+  "docs/modules/devx.md": "modules/devx.md",
   "CONTRIBUTING.md": "contributing.md",
 };
 
