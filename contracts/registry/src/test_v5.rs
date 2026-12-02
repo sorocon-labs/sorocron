@@ -267,6 +267,27 @@ fn old_owner_loses_control_after_the_handover() {
 }
 
 #[test]
+fn cancelling_a_job_drops_its_pending_handover() {
+    let s = setup();
+    let id = s.cron.create_job(&s.owner, &params(&s), &1_000);
+    let proposed = Address::generate(&s.env);
+    s.cron.propose_job_owner(&id, &proposed);
+    assert_eq!(s.cron.pending_job_owner(&id), Some(proposed.clone()));
+
+    s.cron.cancel_job(&id);
+
+    // remove_job also removes the offer, so nothing is left for a later
+    // job to inherit and the proposed owner has nothing to accept.
+    assert_eq!(s.cron.pending_job_owner(&id), None);
+    sign_as(&s, &proposed, "accept_job_owner", (id,).into_val(&s.env));
+    assert_eq!(
+        s.cron.try_accept_job_owner(&id),
+        Err(Ok(Error::JobNotFound))
+    );
+    assert_eq!(s.cron.jobs_by_owner(&proposed), vec![&s.env]);
+}
+
+#[test]
 fn only_the_proposed_owner_can_accept() {
     let s = setup();
     let id = s.cron.create_job(&s.owner, &params(&s), &1_000);
