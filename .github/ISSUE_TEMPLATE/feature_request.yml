@@ -1,0 +1,48 @@
+name: Feature request
+description: Suggest a new capability or an improvement to SoroCron
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: module
+    attributes:
+      label: Module
+      description: Which module would this belong to? The matching module label is added automatically.
+      options:
+        - module:contracts
+        - module:examples
+        - module:keeper
+        - module:sdk
+        - module:app
+        - module:deploy
+        - module:devx
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is missing or hard today? Name the files, functions or commands involved if you know them.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed change
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: A checklist a reviewer can verify, including tests.
+      placeholder: |
+        - [ ] ...
+        - [ ] tests cover ...
+    validations:
+      required: false
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+    validations:
+      required: false

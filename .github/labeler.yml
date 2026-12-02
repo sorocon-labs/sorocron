@@ -1,0 +1,57 @@
+# Path to module label map for actions/labeler (see .github/workflows/labeler.yml).
+# Mirrors the module table in CONTRIBUTING.md; update both together.
+
+"module:contracts":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "contracts/registry/**"
+          - "contracts/executor/**"
+          - "contracts/ttl-guardian/**"
+          - "contracts/testkit/**"
+          - "contracts/bench/**"
+          - "contracts/interfaces/**"
+          - "contracts/wasm-sizes.txt"
+
+"module:examples":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "contracts/examples/**"
+          - "integration-tests/**"
+          - "docs/tutorials/**"
+
+"module:keeper":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "keeper-bot/**"
+          - "keeper-rs/**"
+
+"module:sdk":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "packages/sdk/**"
+          - "packages/react/**"
+
+"module:app":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "app/**"
+
+"module:deploy":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "deploy/**"
+          - "deployments/**"
+          - "keeper-bot/Dockerfile"
+          - "keeper-bot/docker-compose.yml"
+
+"module:devx":
+  - changed-files:
+      - any-glob-to-any-file:
+          - ".github/**"
+          - "scripts/**"
+          - "book/**"
+          - "docs/*.md"
+          - "docs/guides/**"
+          - "justfile"
+          - "CONTRIBUTING.md"
+          - "ISSUES.md"
