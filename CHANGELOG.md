@@ -4,6 +4,9 @@ All notable changes to SoroCron are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Fixed
+- **`jobs list --status` rejects unknown statuses** instead of printing "No jobs." for a typo, and lists the valid ones. ([#205](https://github.com/sorocon-labs/sorocron/issues/205))
+
 ### Security
 - **Misses aren't charged for windows a keeper was moved into part way.** Who a run is assigned to depends on the keeper rotation and on who is eligible, so a keeper staking, starting to unbond or crossing the minimum stake, or the admin changing windows or the minimum, can hand a run's window to a keeper part way through it. That keeper was charged a miss if another keeper ran the job once the window, timed from the run's due time, was over, even if it had been assigned for seconds. Such changes now restart every window for miss-counting (the run itself stays open to everyone once its due-time window is over). Reported by KupiaSec as a lead in their second review round. `test_review.rs` reproduces it, and shows that a whole window still counts as a miss.
 - **A job aimed at the executor never runs.** Targets are checked against the registry, executor and tokens at creation, but a job created before `set_executor` could aim at the executor's address; it's now refused at run time too (`ForbiddenTarget`), and the owner can cancel it for a refund. `test_review.rs` also shows that no job target can transfer, approve or burn the registry's tokens or get the executor to do it, and that nobody but the registry can drive the executor.

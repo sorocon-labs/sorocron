@@ -1,8 +1,26 @@
 /** Parsing for CLI input: durations, calendar times, typed arguments, amounts. */
-import { parseArg, schedule, type ArgType, type Schedule } from "@sorocron/sdk";
+import { parseArg, schedule, type ArgType, type JobStatus, type Schedule } from "@sorocron/sdk";
 import type { xdr } from "@stellar/stellar-sdk";
 
 const UNITS: Record<string, number> = { s: 1, m: 60, h: 3_600, d: 86_400, w: 604_800 };
+
+/** Every value `jobStatus` can return, in the order `jobs list --help` shows them. */
+export const JOB_STATUSES: readonly JobStatus[] = [
+  "due",
+  "scheduled",
+  "underfunded",
+  "paused",
+  "failing",
+  "expired",
+  "completed",
+];
+
+/** A `--status` value, so a typo fails instead of matching no jobs. */
+export function parseStatus(text: string): JobStatus {
+  const status = JOB_STATUSES.find((s) => s === text.trim().toLowerCase());
+  if (!status) throw new Error(`Unknown status "${text}" (use one of: ${JOB_STATUSES.join(", ")})`);
+  return status;
+}
 
 /** "90", "90s", "15m", "1h30m", "1d" → seconds. */
 export function parseDuration(text: string): bigint {

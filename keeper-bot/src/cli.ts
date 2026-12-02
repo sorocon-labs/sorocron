@@ -31,7 +31,7 @@ import { Alerter, type WebhookFormat } from "./alerts.js";
 import { EXPLORER, connect, keypairFromEnv, networkConfig } from "./config.js";
 import { details, table } from "./format.js";
 import { OwnerWatch } from "./ownerAlerts.js";
-import { parseArgSpec, parseDaily, parseDuration, parseTime, parseWeekly } from "./parse.js";
+import { parseArgSpec, parseDaily, parseDuration, parseStatus, parseTime, parseWeekly } from "./parse.js";
 import { planTopUp } from "./topup.js";
 import { jobDetailView, jobView, keeperView, registryView, toJson } from "./views.js";
 import { describeJobEvent, jobEventJson, watchJob } from "./watch.js";
@@ -103,12 +103,13 @@ jobs
   .option("--owner <address>", "only jobs owned by this account")
   .option("--status <status>", "due, scheduled, underfunded, paused, failing, expired or completed")
   .action(async (opts: { mine?: boolean; owner?: string; status?: string }) => {
+    const status = opts.status === undefined ? undefined : parseStatus(opts.status);
     const cron = await client();
     const owner = opts.mine ? keypairFromEnv().publicKey() : opts.owner;
     let list: Job[] = await cron.allJobs();
     if (owner) list = list.filter((j) => j.owner === owner);
     const t = now();
-    if (opts.status) list = list.filter((j) => jobStatus(j, t) === opts.status);
+    if (status) list = list.filter((j) => jobStatus(j, t) === status);
     if (json()) return out(list.map((j) => jobView(j, t)), () => "");
     if (list.length === 0) return console.log("No jobs.");
     console.log(
