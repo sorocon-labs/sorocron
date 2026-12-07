@@ -1,11 +1,17 @@
 # Applies module:* labels to PRs from the paths they touch (.github/labeler.yml).
 name: Labeler
 
-# pull_request_target so PRs from forks get a token that can label. Safe here:
-# labeler never checks out or runs the PR's code, it only reads the file list.
+# GitHub restricts pull_request_target on public repositories by default, and a
+# pull_request run from a fork or Dependabot gets a read-only token. So PRs
+# from this repository are labelled as they open or change, and a schedule
+# labels every open PR, forks included, with this workflow's own token.
+# Labeler never checks out or runs PR code: it only reads the file list.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -15,7 +21,24 @@ jobs:
   label:
     name: Apply module labels
     runs-on: ubuntu-latest
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]')
     steps:
+      - name: Open pull requests
+        id: prs
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "numbers<<EOF"
+            gh pr list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json number -q '.[].number'
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
       - uses: actions/labeler@v6
+        if: github.event_name == 'pull_request' || steps.prs.outputs.numbers != ''
         with:
           sync-labels: true
+          pr-number: ${{ steps.prs.outputs.numbers }}
