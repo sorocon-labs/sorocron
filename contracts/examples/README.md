@@ -35,7 +35,7 @@ contract's instance and code alive.
 |---|---|
 | [`flag-resolver`](flag-resolver) | An admin has set a flag |
 | [`price-resolver`](price-resolver) | A [Reflector](https://reflector.network) oracle price is above or below a threshold, and fresh |
-| [`oracle-trigger`](oracle-trigger) | A pushed price crosses a threshold |
+| [`oracle-trigger`](oracle-trigger) | A pushed price crosses a threshold, and is no older than `max_age` |
 | [`composite-resolver`](composite-resolver) | ALL or ANY of several other resolvers agree |
 | [`rebalance-resolver`](rebalance-resolver) | A pool's reserve ratio drifts past a band around its target |
 | [`nft-floor-trigger`](nft-floor-trigger) | An NFT collection's floor drops below a bid |

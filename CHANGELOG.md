@@ -5,6 +5,7 @@ All notable changes to SoroCron are documented here. The format follows [Keep a 
 ## [Unreleased]
 
 ### Fixed
+- **`oracle-trigger` never fires on a stale price.** Each pushed price is stored with the ledger time, the constructor takes a `max_age` in seconds (and `set_max_age` changes it), and `should_run` returns `false` once the price is older. Before, a feed that stopped updating kept firing jobs on its last price. ([#192](https://github.com/sorocon-labs/sorocron/issues/192))
 - **`jobs list --status` rejects unknown statuses** instead of printing "No jobs." for a typo, and lists the valid ones. ([#205](https://github.com/sorocon-labs/sorocron/issues/205))
 
 ### Security
