@@ -105,6 +105,11 @@ helm install keeper deploy/helm/sorocron-keeper \
   --set metrics.serviceMonitor=true
 ```
 
+Every setting in `keeper-bot/.env.example` has a value in the chart's
+[`values.yaml`](../../deploy/helm/sorocron-keeper/values.yaml), and settings
+left unset (`~`) keep the keeper's own default. For RPC failover, pass the
+endpoints most preferred first: `--set 'rpcUrls={https://rpc-a,https://rpc-b}'`.
+
 Both run one replica (see "One process per key"), drop all Linux
 capabilities, mount the root filesystem read-only, and use `/healthz` as
 liveness and readiness probes. Images are published to
