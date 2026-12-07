@@ -247,7 +247,7 @@ Paths: `deploy`, `deployments`, `keeper-bot/Dockerfile`
 ### high
 
 - **[#246](https://github.com/sorocon-labs/sorocron/issues/246) Helm chart: lint, template and install test in CI** (enhancement)
-  Nothing in CI renders `deploy/helm/sorocron-keeper`, so a template error is found by the first operator who installs it.
+  CI renders `deploy/helm/sorocron-keeper` with `helm template` only to check the environment it gives the keeper (the `Helm chart passes keeper settings` job, from #237).
 
 ---
 

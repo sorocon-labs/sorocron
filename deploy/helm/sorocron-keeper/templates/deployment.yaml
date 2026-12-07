@@ -29,18 +29,31 @@ spec:
           env:
             - { name: STELLAR_NETWORK, value: {{ .Values.network | quote }} }
             - { name: STELLAR_RPC_URL, value: {{ .Values.rpcUrl | quote }} }
+            {{- with .Values.rpcUrls }}
+            - { name: STELLAR_RPC_URLS, value: {{ join "," . | quote }} }
+            {{- end }}
             {{- with .Values.registry }}
             - { name: SOROCRON_CONTRACT_ID, value: {{ . | quote }} }
             {{- end }}
-            - { name: POLL_INTERVAL_MS, value: {{ .Values.keeper.pollIntervalMs | quote }} }
-            - { name: BATCH_SIZE, value: {{ .Values.keeper.batchSize | quote }} }
+            - { name: POLL_INTERVAL_MS, value: {{ include "sorocron-keeper.envValue" .Values.keeper.pollIntervalMs }} }
+            - { name: BATCH_SIZE, value: {{ include "sorocron-keeper.envValue" .Values.keeper.batchSize }} }
             - { name: FEE_PERCENTILE, value: {{ .Values.keeper.feePercentile | quote }} }
-            - { name: MAX_INCLUSION_FEE, value: {{ .Values.keeper.maxInclusionFee | quote }} }
-            - { name: MIN_BALANCE_XLM, value: {{ .Values.keeper.minBalanceXlm | quote }} }
-            - { name: MIN_PROFIT_STROOPS, value: {{ .Values.keeper.minProfitStroops | quote }} }
+            - { name: MAX_INCLUSION_FEE, value: {{ include "sorocron-keeper.envValue" .Values.keeper.maxInclusionFee }} }
+            - { name: MIN_BALANCE_XLM, value: {{ include "sorocron-keeper.envValue" .Values.keeper.minBalanceXlm }} }
+            - { name: MIN_PROFIT_STROOPS, value: {{ include "sorocron-keeper.envValue" .Values.keeper.minProfitStroops }} }
             - { name: ALERT_FORMAT, value: {{ .Values.keeper.alertFormat | quote }} }
-            - { name: ALERT_COOLDOWN_MS, value: {{ .Values.keeper.alertCooldownMs | quote }} }
-            - { name: METRICS_PORT, value: {{ .Values.metrics.port | quote }} }
+            - { name: ALERT_COOLDOWN_MS, value: {{ include "sorocron-keeper.envValue" .Values.keeper.alertCooldownMs }} }
+            {{- $optional := dict
+                  "RESYNC_EVERY_TICKS" .Values.keeper.resyncEveryTicks
+                  "MAX_COST_PER_JOB_STROOPS" .Values.keeper.maxCostPerJobStroops
+                  "MAX_RESTORE_FEE_STROOPS" .Values.keeper.maxRestoreFeeStroops
+                  "TOPUP_STAKE_TO_XLM" .Values.keeper.topUpStakeToXlm }}
+            {{- range $name, $value := $optional }}
+            {{- if not (kindIs "invalid" $value) }}
+            - { name: {{ $name }}, value: {{ include "sorocron-keeper.envValue" $value }} }
+            {{- end }}
+            {{- end }}
+            - { name: METRICS_PORT, value: {{ include "sorocron-keeper.envValue" .Values.metrics.port }} }
             - { name: LOG_FORMAT, value: json }
           envFrom:
             - secretRef: { name: {{ .Values.existingSecret }} }

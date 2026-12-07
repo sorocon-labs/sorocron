@@ -278,3 +278,45 @@ jobs:
           prom/prometheus:v3.5.0 check rules /rules/alerts.yml
       - name: Dashboard and alerts only query metrics the keepers export
         run: node scripts/check-monitoring.mjs
+
+  helm-settings:
+    name: Helm chart passes keeper settings
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v4
+      - name: Unset settings keep the keeper defaults
+        run: |
+          helm template keeper deploy/helm/sorocron-keeper > default.yaml
+          grep "name: [A-Z_]*, value" default.yaml
+          if grep -Eq "STELLAR_RPC_URLS|RESYNC_EVERY_TICKS|MAX_COST_PER_JOB_STROOPS|MAX_RESTORE_FEE_STROOPS|TOPUP_STAKE_TO_XLM" default.yaml; then
+            echo "::error::A setting left unset reached the keeper's environment"
+            exit 1
+          fi
+          grep -qF 'name: ALERT_COOLDOWN_MS, value: "3600000"' default.yaml || {
+            echo "::error::ALERT_COOLDOWN_MS isn't rendered in full"
+            exit 1
+          }
+      - name: Every setting can be set from values
+        run: |
+          cat > settings.yaml <<'EOF'
+          rpcUrls: [https://rpc-a.example, https://rpc-b.example]
+          keeper:
+            resyncEveryTicks: 720
+            maxCostPerJobStroops: 0
+            maxRestoreFeeStroops: 5000000
+            topUpStakeToXlm: 250
+          EOF
+          helm template keeper deploy/helm/sorocron-keeper -f settings.yaml > set.yaml
+          grep "name: [A-Z_]*, value" set.yaml
+          for expected in \
+            'STELLAR_RPC_URLS, value: "https://rpc-a.example,https://rpc-b.example"' \
+            'RESYNC_EVERY_TICKS, value: "720"' \
+            'MAX_COST_PER_JOB_STROOPS, value: "0"' \
+            'MAX_RESTORE_FEE_STROOPS, value: "5000000"' \
+            'TOPUP_STAKE_TO_XLM, value: "250"'; do
+            grep -qF "name: $expected" set.yaml || {
+              echo "::error::Expected $expected"
+              exit 1
+            }
+          done

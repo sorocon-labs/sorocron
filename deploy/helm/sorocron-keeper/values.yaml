@@ -10,6 +10,9 @@ existingSecret: sorocron-keeper
 
 network: testnet
 rpcUrl: https://soroban-testnet.stellar.org
+# Several RPC endpoints, most preferred first. The keeper fails over between
+# them, and they replace rpcUrl. Empty uses rpcUrl alone.
+rpcUrls: []
 registry: ""          # defaults to the deployment bundled in the image
 
 keeper:
@@ -21,6 +24,11 @@ keeper:
   minProfitStroops: 0
   alertFormat: generic
   alertCooldownMs: 3600000
+  # Left unset (~), these keep the keeper's own default.
+  resyncEveryTicks: ~       # reload every job every N ticks (keeper default 360)
+  maxCostPerJobStroops: ~   # jobs paid in another token: most network cost per job (default 10000000, 0 sends any batch)
+  maxRestoreFeeStroops: ~   # restore archived state a due job needs, up to this resource fee (default off)
+  topUpStakeToXlm: ~        # stake up to this many XLM whenever below it (default off)
 
 metrics:
   port: 9464
