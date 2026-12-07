@@ -6,12 +6,14 @@
 pub trait Contract {
     fn get_config(env: soroban_sdk::Env) -> TriggerConfig;
     fn should_run(env: soroban_sdk::Env, job_id: u64) -> bool;
+    fn set_max_age(env: soroban_sdk::Env, max_age: u64);
     fn update_price(env: soroban_sdk::Env, price: i128);
     fn __constructor(
         env: soroban_sdk::Env,
         admin: soroban_sdk::Address,
         threshold_price: i128,
         trigger_below: bool,
+        max_age: u64,
     );
     fn set_threshold(env: soroban_sdk::Env, threshold_price: i128, trigger_below: bool);
 }
@@ -20,7 +22,9 @@ pub trait Contract {
 pub struct TriggerConfig {
     pub active: bool,
     pub current_price: i128,
+    pub max_age: u64,
     pub threshold_price: i128,
     pub trigger_below: bool,
+    pub updated_at: u64,
 }
 
