@@ -7,7 +7,7 @@ so one `.env` works for both.
 ```bash
 cd keeper-rs
 export STELLAR_SECRET_KEY=S...          # a staked keeper (npm run cli -- keeper stake 100)
-cargo run --release                     # run until Ctrl+C
+cargo run --release                     # run until Ctrl+C or SIGTERM
 cargo run --release -- --once           # one pass
 cargo run --release -- --dry-run --once # simulate only, never send
 ```
@@ -57,6 +57,12 @@ TypeScript keeper's names (`sorocron_keeper_ticks_total`,
 so the same dashboards and alerts work for both, and `/healthz` answers 200
 while ticks succeed and 503 once the last success is older than three poll
 intervals (at least a minute).
+
+Ctrl+C, and on Linux and macOS SIGTERM (what `docker stop`, systemd and
+Kubernetes send), stops the keeper with `shutting down` in the log and exit
+code 0. A signal that arrives during a tick lets the tick finish first, so
+give the keeper a stop timeout longer than a tick: Docker's `--stop-timeout`
+or Kubernetes' `terminationGracePeriodSeconds`.
 
 ## Compared with the TypeScript keeper
 

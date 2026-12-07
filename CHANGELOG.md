@@ -6,6 +6,7 @@ All notable changes to SoroCron are documented here. The format follows [Keep a 
 
 ### Fixed
 - **`jobs list --status` rejects unknown statuses** instead of printing "No jobs." for a typo, and lists the valid ones. ([#205](https://github.com/sorocon-labs/sorocron/issues/205))
+- **The Rust keeper stops cleanly on SIGTERM**, which Docker, systemd and Kubernetes send, instead of being killed mid-tick after the grace period. A Ctrl+C or SIGTERM during a tick now waits for the tick to finish; before, a Ctrl+C that arrived mid-tick was lost. ([#203](https://github.com/sorocon-labs/sorocron/issues/203))
 
 ### Security
 - **Misses aren't charged for windows a keeper was moved into part way.** Who a run is assigned to depends on the keeper rotation and on who is eligible, so a keeper staking, starting to unbond or crossing the minimum stake, or the admin changing windows or the minimum, can hand a run's window to a keeper part way through it. That keeper was charged a miss if another keeper ran the job once the window, timed from the run's due time, was over, even if it had been assigned for seconds. Such changes now restart every window for miss-counting (the run itself stays open to everyone once its due-time window is over). Reported by KupiaSec as a lead in their second review round. `test_review.rs` reproduces it, and shows that a whole window still counts as a miss.
