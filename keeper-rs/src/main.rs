@@ -2,7 +2,7 @@
 //! operators who prefer Rust services. Configured with the same environment
 //! variables.
 //!
-//!   cargo run --release              run until Ctrl+C
+//!   cargo run --release              run until Ctrl+C or SIGTERM
 //!   cargo run --release -- --once    one pass
 //!   cargo run --release -- --dry-run simulate only, never send
 //!
@@ -212,6 +212,54 @@ fn record(metrics: &Metrics, s: &TickSummary, duration: Duration, inclusion_fee:
     );
 }
 
+/// The signals that stop the keeper: Ctrl+C everywhere, and on Unix also
+/// SIGTERM, which Docker, systemd and Kubernetes send. The handlers are
+/// installed once, before the first tick, so a signal that arrives during a
+/// tick is kept and stops the keeper once that tick has finished.
+struct Shutdown {
+    #[cfg(unix)]
+    interrupt: tokio::signal::unix::Signal,
+    #[cfg(unix)]
+    terminate: tokio::signal::unix::Signal,
+    #[cfg(windows)]
+    ctrl_c: tokio::signal::windows::CtrlC,
+}
+
+impl Shutdown {
+    fn listen() -> std::io::Result<Self> {
+        #[cfg(unix)]
+        {
+            use tokio::signal::unix::{signal, SignalKind};
+            Ok(Shutdown {
+                interrupt: signal(SignalKind::interrupt())?,
+                terminate: signal(SignalKind::terminate())?,
+            })
+        }
+        #[cfg(windows)]
+        {
+            Ok(Shutdown {
+                ctrl_c: tokio::signal::windows::ctrl_c()?,
+            })
+        }
+    }
+
+    /// Waits for the next signal and names it.
+    async fn recv(&mut self) -> &'static str {
+        #[cfg(unix)]
+        {
+            tokio::select! {
+                _ = self.interrupt.recv() => "SIGINT",
+                _ = self.terminate.recv() => "SIGTERM",
+            }
+        }
+        #[cfg(windows)]
+        {
+            self.ctrl_c.recv().await;
+            "Ctrl+C"
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -274,6 +322,13 @@ async fn main() {
         }
     ));
 
+    let mut shutdown = match Shutdown::listen() {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("can't listen for shutdown signals: {e}");
+            std::process::exit(1);
+        }
+    };
     let mut quarantine = Quarantine::default();
     loop {
         let started = Instant::now();
@@ -307,8 +362,8 @@ async fn main() {
         }
         tokio::select! {
             _ = tokio::time::sleep(interval) => {}
-            _ = tokio::signal::ctrl_c() => {
-                log("shutting down");
+            signal = shutdown.recv() => {
+                log(format!("shutting down ({signal})"));
                 break;
             }
         }

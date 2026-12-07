@@ -187,6 +187,28 @@ jobs:
           }
       - name: Keeper stake lifecycle with the CLI (register, top up, unbond, withdraw)
         run: bash scripts/e2e-keeper-cli.sh
+      - name: Rust keeper ticks on the network and stops on SIGTERM
+        run: |
+          set -a; . keeper-bot/.env; set +a
+          cargo build --manifest-path keeper-rs/Cargo.toml
+          POLL_INTERVAL_MS=2000 keeper-rs/target/debug/sorocron-keeper > keeper-rs.log 2>&1 &
+          pid=$!
+          for i in $(seq 1 60); do
+            grep -q "\] tick" keeper-rs.log && break
+            sleep 1
+          done
+          kill -TERM "$pid" || true
+          status=0
+          wait "$pid" || status=$?
+          cat keeper-rs.log
+          grep -q "\] tick: " keeper-rs.log || {
+            echo "::error::The Rust keeper didn't finish a tick"
+            exit 1
+          }
+          if [ "$status" -ne 0 ] || ! grep -q "shutting down (SIGTERM)" keeper-rs.log; then
+            echo "::error::The Rust keeper didn't stop cleanly on SIGTERM (exit $status)"
+            exit 1
+          fi
       - name: Network logs
         if: failure()
         run: docker logs --tail 200 stellar
