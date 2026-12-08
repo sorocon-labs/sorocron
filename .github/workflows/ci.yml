@@ -231,6 +231,14 @@ jobs:
       - name: Check the npm packages
         run: node scripts/prepare-npm.mjs
 
+  typos:
+    name: Spell check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Settings and allowed words are in _typos.toml.
+      - uses: crate-ci/typos@v1
+
   docs:
     name: Documentation site
     runs-on: ubuntu-latest

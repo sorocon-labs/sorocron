@@ -1,0 +1,32 @@
+# Spell check for docs, comments, identifiers and error messages, run in CI
+# with https://github.com/crate-ci/typos. Run it locally with `typos`, and
+# `typos -w` to fix what it finds.
+
+[files]
+extend-exclude = [
+  # Lockfiles hold hashes and package names, not prose.
+  "Cargo.lock",
+  "keeper-rs/Cargo.lock",
+  "integration-tests/**/Cargo.lock",
+  "package-lock.json",
+  # Recorded contract interfaces and deployment records are generated.
+  "contracts/interfaces/**",
+  "deployments/**",
+]
+
+[default]
+extend-ignore-re = [
+  # Stellar StrKeys: G... accounts, C... contracts, S... secrets (56
+  # characters of base32), which can look like misspelt words.
+  "\\b[GCS][A-Z2-7]{55}\\b",
+  # Hex hashes and WASM ids.
+  "\\b(0x)?[0-9a-fA-F]{16,}\\b",
+]
+
+[default.extend-words]
+# Soroban and Stellar terms that are spelt this way on purpose.
+soroban = "soroban"
+soroswap = "soroswap"
+stroop = "stroop"
+stroops = "stroops"
+friendbot = "friendbot"

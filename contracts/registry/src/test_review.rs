@@ -510,7 +510,7 @@ fn execute_signed_by_keeper_only(s: &Setup, id: u64) {
 }
 
 #[test]
-fn no_job_target_can_move_the_registrys_tokens() {
+fn no_job_target_can_move_the_registry_tokens() {
     let s = setup();
     let attacker = Address::generate(&s.env);
     let grabber = s.env.register(Grabber, ());
