@@ -23,6 +23,8 @@ for (const job of await cron.allJobs()) {
 
 Reads need no wallet. `isDue(id)` is the authoritative check (it runs the job's resolver on-chain); `jobStatus` is a free local approximation.
 
+`TESTNET` has the RPC, passphrase, explorer, Friendbot and contract ids of the public testnet deployment. `LOCAL` (a `stellar/quickstart --local` network on port 8000) and `MAINNET` have the same network defaults without contracts: deploy your own on `LOCAL`, and set an RPC provider for `MAINNET`, which has no public default. Add your contract ids to use them with `SoroCron.connect`: `{ ...LOCAL, contracts: { registry, executor, ttlGuardian, feeToken } }`.
+
 On v5 registries, `pendingUpgrade()` returns an upgrade the admin has announced and when it can be applied, and `handoversTo(address)` lists jobs offered to an account that it hasn't accepted yet:
 
 ```ts

@@ -2,8 +2,8 @@ import "dotenv/config";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Asset, Keypair, Networks, contract, rpc } from "@stellar/stellar-sdk";
-import { SoroCron, type NetworkConfig } from "@sorocron/sdk";
+import { Asset, Keypair, contract, rpc } from "@stellar/stellar-sdk";
+import { LOCAL, MAINNET, SoroCron, TESTNET, type NetworkConfig, type NetworkDefaults } from "@sorocron/sdk";
 import { rpcUrlsFrom } from "./endpoints.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -14,31 +14,10 @@ export const WASM_DIR = resolve(REPO_ROOT, "target", "wasm32v1-none", "release")
 
 export type NetworkName = "testnet" | "mainnet" | "local";
 
-interface NetworkDefaults {
-  rpcUrl: string;
-  passphrase: string;
-  explorer: string;
-  /** Funds new accounts; empty on mainnet. */
-  friendbot: string;
-}
-
-const NETWORKS: Record<NetworkName, NetworkDefaults> = {
-  testnet: {
-    rpcUrl: "https://soroban-testnet.stellar.org",
-    passphrase: Networks.TESTNET,
-    explorer: "https://stellar.expert/explorer/testnet",
-    friendbot: "https://friendbot.stellar.org",
-  },
-  // There is no public mainnet RPC default: set STELLAR_RPC_URL to your provider.
-  mainnet: { rpcUrl: "", passphrase: Networks.PUBLIC, explorer: "https://stellar.expert/explorer/public", friendbot: "" },
-  // `docker run -p 8000:8000 stellar/quickstart --local`
-  local: {
-    rpcUrl: "http://localhost:8000/rpc",
-    passphrase: Networks.STANDALONE,
-    explorer: "",
-    friendbot: "http://localhost:8000/friendbot",
-  },
-};
+// RPC, passphrase, explorer and Friendbot come from the SDK, so the keeper
+// and SDK users cannot drift apart. Mainnet has no public RPC default: set
+// STELLAR_RPC_URL to your provider.
+const NETWORKS: Record<NetworkName, NetworkDefaults> = { testnet: TESTNET, mainnet: MAINNET, local: LOCAL };
 
 export const NETWORK = (process.env.STELLAR_NETWORK ?? "testnet") as NetworkName;
 if (!(NETWORK in NETWORKS)) {
@@ -52,7 +31,7 @@ if (!(NETWORK in NETWORKS)) {
 export const RPC_URLS = rpcUrlsFrom(process.env.STELLAR_RPC_URLS, process.env.STELLAR_RPC_URL || NETWORKS[NETWORK].rpcUrl);
 export const RPC_URL = RPC_URLS[0] ?? "";
 if (!RPC_URL) throw new Error("Set STELLAR_RPC_URL (or STELLAR_RPC_URLS) for mainnet.");
-export const NETWORK_PASSPHRASE = NETWORKS[NETWORK].passphrase;
+export const NETWORK_PASSPHRASE = NETWORKS[NETWORK].networkPassphrase;
 export const EXPLORER = NETWORKS[NETWORK].explorer;
 export const FRIENDBOT_URL = process.env.FRIENDBOT_URL || NETWORKS[NETWORK].friendbot;
 export const DEPLOYMENTS_FILE = resolve(REPO_ROOT, "deployments", `${NETWORK}.json`);
