@@ -284,7 +284,7 @@ jobs
           console.log(
             json()
               ? JSON.stringify(jobEventJson(e), (_, v) => (typeof v === "bigint" ? v.toString() : v))
-              : `${e.closedAt}  ${describeJobEvent(e)}${txLine(e.txHash).replace("\n", "  ")}`,
+              : `${e.closedAt}  ${describeJobEvent(e)}${txLine(e.txHash).replace(/\n/g, "  ")}`,
           ),
       },
     );
