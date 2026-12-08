@@ -3,6 +3,7 @@ name = "sorocron-example-price-resolver"
 description = "SoroCron example: Resolver that lets a job run only when a Reflector oracle price crosses a threshold"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false

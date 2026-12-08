@@ -3,6 +3,7 @@ name = "sorocron-example-subscription"
 description = "Example SoroCron job target: Recurring subscription pull payment contract"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false

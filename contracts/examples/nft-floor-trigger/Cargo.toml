@@ -3,6 +3,7 @@ name = "sorocron-example-nft-floor-trigger"
 description = "SoroCron example: Resolver that fires when an NFT collection's floor price drops below a threshold"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false

@@ -49,6 +49,10 @@ default-members = [
 [workspace.package]
 version = "0.3.0"  # workspace version
 edition = "2021"
+# soroban-sdk 30 needs Rust 1.91, and the Stellar CLI refuses to build
+# contracts with 1.91.0, so 1.91.1 is the oldest that works. CI tests it in
+# the `msrv` job; raise both together.
+rust-version = "1.91.1"
 license = "MIT"
 repository = "https://github.com/sorocon-labs/sorocron"
 

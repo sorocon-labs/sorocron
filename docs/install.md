@@ -4,7 +4,7 @@
 
 | Tool | Version | Used for |
 |---|---|---|
-| [Rust](https://rustup.rs) | stable, with the `wasm32v1-none` target | Contracts, the Rust keeper |
+| [Rust](https://rustup.rs) | 1.91.1 or newer for the contracts (not 1.91.0, which the Stellar CLI refuses), 1.93 or newer for the Rust keeper; with the `wasm32v1-none` target | Contracts, the Rust keeper |
 | [Stellar CLI](https://developers.stellar.org/docs/tools/cli) | matching the `stellar/stellar-cli` version in `.github/workflows/ci.yml` | `stellar contract build` (soroban-sdk only builds contract WASM through it) |
 | [Node.js](https://nodejs.org) | 20 or later (CI uses 22) | SDK, React hooks, keeper, CLI, dashboard |
 | [Docker](https://docs.docker.com/get-docker/) | optional | A local network, the keeper image |

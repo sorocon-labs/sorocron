@@ -260,6 +260,23 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
 
+  msrv:
+    name: Minimum Rust versions (contracts 1.91.1, keeper 1.93)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Keep in step with rust-version in Cargo.toml and keeper-rs/Cargo.toml.
+      - uses: dtolnay/rust-toolchain@1.91.1
+        with:
+          targets: wasm32v1-none
+      - uses: Swatinem/rust-cache@v2
+      - uses: stellar/stellar-cli@v30.0.1
+      - run: stellar contract build
+      - run: cargo test --locked
+      - uses: dtolnay/rust-toolchain@1.93
+      - name: Rust keeper
+        run: cargo +1.93 test --locked --manifest-path keeper-rs/Cargo.toml
+
   keeper-image:
     name: Keeper Docker image
     runs-on: ubuntu-latest

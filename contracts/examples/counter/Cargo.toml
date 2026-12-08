@@ -3,6 +3,7 @@ name = "sorocron-example-counter"
 description = "Example SoroCron job target: a permissionless counter"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false

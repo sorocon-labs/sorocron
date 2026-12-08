@@ -3,6 +3,7 @@ name = "sorocron-example-oracle-trigger"
 description = "Example SoroCron resolver: Price and health-factor threshold trigger"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false

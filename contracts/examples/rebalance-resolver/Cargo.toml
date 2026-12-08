@@ -3,6 +3,7 @@ name = "sorocron-example-rebalance-resolver"
 description = "SoroCron example: Resolver that triggers a rebalance when a pool drifts from its target ratio"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false

@@ -3,6 +3,7 @@ name = "sorocron-example-dca"
 description = "Example SoroCron job target: Dollar-Cost Averaging recurring swap automation"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
