@@ -80,18 +80,46 @@ const { hash, result: jobId } = await cron.createJob(
 );
 ```
 
-Not sure what to pay per run? `suggestFee` simulates the call on its own, adds the registry's overhead and a recent inclusion fee, and puts a 50% margin on top. Keepers skip jobs that pay less than `breakEvenStroops`:
+### Choose a fee with `suggestFee`
+
+Not sure what to pay per run? `suggestFee` prices a job's call from current network costs. It simulates the call on its own, adds the registry's overhead and a recent inclusion fee, and puts a 50% margin on top. It needs only an RPC server, no wallet or registry, so it runs as a plain Node script:
 
 ```ts
-const { breakEvenStroops, suggestedStroops } = await cron.suggestFee({
-  target: TESTNET.contracts.counter!,
-  function: "increment",
-  args: [arg.u32(1)],
-});
+import { rpc } from "@stellar/stellar-sdk";
+import { FeeEstimateError, TESTNET, arg, formatAmount, suggestFee } from "@sorocron/sdk";
+
+const server = new rpc.Server(TESTNET.rpcUrl);
+
+try {
+  const fee = await suggestFee(server, TESTNET.networkPassphrase, {
+    target: TESTNET.contracts.counter!,
+    function: "increment",
+    args: [arg.u32(1)],
+  });
+  console.log(`break even: ${formatAmount(fee.breakEvenStroops)} XLM`);
+  console.log(`suggested:  ${formatAmount(fee.suggestedStroops)} XLM`);
+} catch (err) {
+  if (err instanceof FeeEstimateError) console.error(err.message); // the call fails on its own
+  else throw err;
+}
 // On testnet in October 2026: about 0.002 XLM to break even, 0.004 XLM suggested.
 ```
 
-It throws `FeeEstimateError` when the call can't be simulated, for example because it fails outside the registry. Pass `{ marginBps, overheadStroops }` to change the margin or the overhead.
+With a connected client, `cron.suggestFee(call)` does the same with the client's RPC and network.
+
+What the result means, all in stroops (1 XLM = 10,000,000):
+
+| Field | Meaning |
+|---|---|
+| `targetStroops` | Resource fee of the job's own call, simulated on its own |
+| `overheadStroops` | The registry's work around each run: reading the job and keeper, paying the fee, updating the schedule. `REGISTRY_OVERHEAD_STROOPS` (12,500) unless you pass your own |
+| `inclusionStroops` | The network's recent 90th-percentile Soroban inclusion fee |
+| `breakEvenStroops` | The sum of the three: what a keeper pays to run the job once. Keepers skip jobs whose `fee_per_run` is below it, because every run would lose them money |
+| `suggestedStroops` | Break-even plus the margin, rounded up to 0.001 XLM. Use it as `fee_per_run` |
+
+Pass `{ marginBps, overheadStroops }` as the last argument to change the margin (in basis points: `2_500` is 25%) or the overhead. A thinner margin leaves less room for fee spikes and the registry's occasional TTL extensions.
+
+`suggestFee` throws `FeeEstimateError` when the call can't be simulated, for example because it fails outside the registry or the contract doesn't exist. Its `reason` holds the first line of the simulation error. Fix the call before creating the job: the registry would run into the same failure.
 
 Keep a contract from being archived with the TTL Guardian:
 
