@@ -1,0 +1,45 @@
+# cargo-deny configuration for both Rust workspaces: the contracts and the
+# Rust keeper (keeper-rs/). cargo deny reads ./deny.toml, so run it from the
+# repository root for both. Advisories are covered by `cargo audit` in
+# security.yml, so CI runs `cargo deny check licenses sources bans`.
+#
+# Run locally:
+#   cargo deny check licenses sources bans
+#   cargo deny --manifest-path keeper-rs/Cargo.toml check licenses sources bans
+
+[licenses]
+# SoroCron is MIT. Every license below is permissive and compatible with
+# shipping MIT code that depends on it. A new dependency under anything else
+# fails CI: check its license before adding it here.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "Unlicense",
+    # webpki-roots (keeper-rs, through the RPC client's TLS stack).
+    "CDLA-Permissive-2.0",
+]
+confidence-threshold = 0.9
+
+[licenses.private]
+# Our own crates are publish = false; their license is the workspace's.
+ignore = true
+
+[bans]
+# Duplicate versions come from the Soroban host's own dependency tree;
+# report them without failing.
+multiple-versions = "warn"
+wildcards = "allow"
+
+[sources]
+# Crates come from crates.io only: no other registry and no git
+# dependencies.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

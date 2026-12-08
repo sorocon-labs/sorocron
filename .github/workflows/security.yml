@@ -24,6 +24,19 @@ jobs:
       - name: Rust keeper
         run: cargo audit --file keeper-rs/Cargo.lock
 
+  cargo-deny:
+    name: Rust dependency licenses and sources
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - name: Contracts workspace
+        run: cargo deny check licenses sources bans
+      - name: Rust keeper
+        run: cargo deny --manifest-path keeper-rs/Cargo.toml check licenses sources bans
+
   npm-audit:
     name: npm dependency audit
     runs-on: ubuntu-latest
