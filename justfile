@@ -41,3 +41,34 @@ app:
 costs:
     stellar contract build
     cargo run -p sorocron-bench --release
+
+# Run the TypeScript tests: SDK, React hooks, keeper and app.
+test-ts:
+    npm test
+
+# Type-check every TypeScript package.
+typecheck:
+    npm run typecheck
+
+# Build the documentation site into book/build (needs mdbook).
+docs:
+    node scripts/prepare-book.mjs
+    mdbook build book
+
+# Rebuild and rewrite the contract interface snapshots; commit the result.
+snapshots: build
+    bash scripts/contract-snapshots.sh
+
+# Run what CI runs on a pull request, except the end-to-end job.
+check: lint build test
+    bash scripts/contract-snapshots.sh --check
+    cargo fmt --manifest-path keeper-rs/Cargo.toml --check
+    cargo clippy --manifest-path keeper-rs/Cargo.toml --all-targets -- -D warnings
+    cargo test --manifest-path keeper-rs/Cargo.toml
+    npm ci
+    npm run typecheck
+    npm test
+    npm run build
+    node scripts/prepare-npm.mjs
+    node scripts/prepare-book.mjs
+    mdbook build book

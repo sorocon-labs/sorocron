@@ -80,7 +80,16 @@ just lint            # cargo fmt --all --check && cargo clippy --all-targets -- 
 just deploy-testnet  # keeper-bot's deploy:testnet script
 just demo            # keeper-bot's end-to-end testnet demo
 just keeper          # run the keeper bot
+just test-ts         # npm test: SDK, React hooks, keeper, app
+just typecheck       # npm run typecheck
+just docs            # build the docs site (needs mdbook)
+just snapshots       # rebuild and rewrite contract interface snapshots
+just check           # everything CI runs on a PR, except the end-to-end job
 ```
+
+Run `just check` before opening a pull request. The recipes call `cargo`,
+`npm`, `node`, `bash` and `mdbook` directly, so they work the same on
+Linux, macOS and Git Bash on Windows.
 
 ### 2. Contracts (Rust)
 
