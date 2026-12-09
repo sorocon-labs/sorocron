@@ -26,6 +26,10 @@ npm ci                     # TypeScript workspace
 npm test                   # SDK, React hooks, keeper, app
 ```
 
+### Or use the dev container
+
+Open the repository in VS Code with "Reopen in Container", or in a GitHub Codespace. [`.devcontainer/`](../.devcontainer/devcontainer.json) sets up Rust with the `wasm32v1-none` target, the Stellar CLI version CI uses, Node 22, `just` and Docker (for the local network below), and runs `npm ci`, so `cargo test`, `stellar contract build` and `npm test` work straight away. When CI moves to a new Stellar CLI, update `STELLAR_CLI_VERSION` in `.devcontainer/setup.sh` too.
+
 ## Try it on a local network
 
 No testnet funds needed. This is what CI's end-to-end job runs on every pull request.
