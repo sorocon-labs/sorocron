@@ -38,7 +38,7 @@ Module docs live in [`docs/modules/`](docs/modules).
 
 ## Picking an Issue
 
-1. Browse [open issues](../../issues) or the index in [ISSUES.md](ISSUES.md), which groups them by module and effort. Labels:
+1. Browse [open issues](https://github.com/sorocon-labs/sorocron/issues) or the index in [ISSUES.md](ISSUES.md), which groups them by module and effort. Labels:
    - `module:*`: which part of the code.
    - `trivial` / `medium` / `high`: estimated effort, not importance.
    - `bug` / `enhancement`: the kind of change.

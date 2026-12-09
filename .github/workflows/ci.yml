@@ -248,6 +248,17 @@ jobs:
         with:
           tool: mdbook
       - run: node scripts/prepare-book.mjs
+      # Links between repository files, checked offline (no network), after
+      # prepare-book.mjs has rewritten them for the site in book/src.
+      # book/SUMMARY.md points at book/src paths, which are checked there.
+      - name: Check Markdown links
+        uses: lycheeverse/lychee-action@v2
+        with:
+          args: >-
+            --offline --no-progress --include-fragments
+            --exclude-path 'book/SUMMARY\.md'
+            './**/*.md'
+          fail: true
       - run: mdbook build book
 
   keeper-rs:
