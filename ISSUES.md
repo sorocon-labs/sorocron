@@ -21,7 +21,7 @@ Every issue names the files and functions involved, says what to change, and lis
 
 These touch one or two files and have an obvious finished state (`good first issue`): [#186](https://github.com/sorocon-labs/sorocron/issues/186), [#187](https://github.com/sorocon-labs/sorocron/issues/187), [#194](https://github.com/sorocon-labs/sorocron/issues/194), [#201](https://github.com/sorocon-labs/sorocron/issues/201), [#203](https://github.com/sorocon-labs/sorocron/issues/203), [#205](https://github.com/sorocon-labs/sorocron/issues/205), [#217](https://github.com/sorocon-labs/sorocron/issues/217), [#223](https://github.com/sorocon-labs/sorocron/issues/223), [#230](https://github.com/sorocon-labs/sorocron/issues/230), [#232](https://github.com/sorocon-labs/sorocron/issues/232), [#238](https://github.com/sorocon-labs/sorocron/issues/238), [#240](https://github.com/sorocon-labs/sorocron/issues/240), [#248](https://github.com/sorocon-labs/sorocron/issues/248), [#251](https://github.com/sorocon-labs/sorocron/issues/251).
 
-Comment on an issue to claim it and wait to be assigned before you start. Issues marked **Overlaps** touch the same code as another issue: agree on who does what on the issue first.
+Comment on an issue to ask for it, then wait until a maintainer assigns it to you before you start. Pull requests for an issue that is not assigned to their author are closed without review. Issues marked **Overlaps** touch the same code as another issue: agree on who does what on the issue first.
 
 ---
 
