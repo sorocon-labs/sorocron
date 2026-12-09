@@ -3,6 +3,7 @@ name = "sorocron-example-flag-resolver"
 description = "Example SoroCron resolver: admin-controlled on/off switch"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false

@@ -3,6 +3,7 @@ name = "sorocron-registry"
 description = "SoroCron registry: scheduled and conditional job execution by staked keepers"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false

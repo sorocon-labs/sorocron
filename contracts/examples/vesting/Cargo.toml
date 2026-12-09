@@ -3,6 +3,7 @@ name = "sorocron-example-vesting"
 description = "Example SoroCron job target: Linear and milestone token vesting release schedule"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false

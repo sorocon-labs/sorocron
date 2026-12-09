@@ -3,6 +3,7 @@ name = "sorocron-example-timelock"
 description = "SoroCron example: DAO timelock whose queued calls a keeper executes once their ETA passes"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false

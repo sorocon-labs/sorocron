@@ -3,6 +3,8 @@ name = "sorocron-keeper"
 description = "SoroCron keeper node in Rust: polls the registry and executes due jobs for fees"
 version = "0.3.0"
 edition = "2021"
+# stellar-rpc-client needs Rust 1.93. CI tests it in the `msrv` job.
+rust-version = "1.93"
 license = "MIT"
 repository = "https://github.com/sorocon-labs/sorocron"
 publish = false

@@ -3,6 +3,7 @@ name = "sorocron-testkit"
 description = "Test harness for contracts automated by SoroCron: a registry, executor, fee token and staked keeper in one call"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
