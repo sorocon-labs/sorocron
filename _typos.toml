@@ -1,0 +1,42 @@
+[files]
+extend-exclude = [
+    "Cargo.lock",
+    "keeper-rs/Cargo.lock",
+    "integration-tests/soroswap/Cargo.lock",
+    "package-lock.json",
+    "deployments/",
+    "integration-tests/soroswap/fixtures/",
+    "book/src/",
+    ".github/scripts/malware-guard.sh",
+]
+
+[default]
+# Ignore Stellar strkey contract/account addresses and XDR base64 blobs.
+extend-ignore-re = [
+    "[GC][A-Z2-7]{55}",
+    "AAAA[A-Za-z0-9+/=]{16,}",
+]
+
+[default.extend-words]
+cdylib = "cdylib"
+clippy = "clippy"
+ed25519 = "ed25519"
+freighter = "freighter"
+friendbot = "friendbot"
+justfile = "justfile"
+keypair = "keypair"
+mdbook = "mdbook"
+promtool = "promtool"
+proptest = "proptest"
+rustfmt = "rustfmt"
+soroban = "soroban"
+sorocon = "sorocon"
+sorocron = "sorocron"
+soroswap = "soroswap"
+strkey = "strkey"
+stroops = "stroops"
+testkit = "testkit"
+timelock = "timelock"
+unbonding = "unbonding"
+xdr = "xdr"
+xlm = "xlm"
