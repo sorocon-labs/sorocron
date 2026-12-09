@@ -124,10 +124,12 @@ the scope: `feat(registry): ...`, `fix(keeper): ...`.
 ## Picking up work
 
 [ISSUES.md](ISSUES.md) lists scoped issues per module, tagged `trivial` /
-`medium` / `high`. Comment on the GitHub issue to claim it, then start; you do
-not need to wait to be assigned. PRs should include tests, update `docs/` when
-behaviour changes, and put `Closes #N` in the description: GitHub closes the
-issue when the PR merges, and contributors cannot close issues by hand.
+`medium` / `high`. Comment on the GitHub issue to ask for it, then wait until
+a maintainer assigns it to you before you start. Pull requests for an issue
+that is not assigned to their author are closed without review. PRs should
+include tests, update `docs/` when behaviour changes, and put `Closes #N` in
+the description: GitHub closes the issue when the PR merges, and contributors
+cannot close issues by hand.
 
 New issues go through the bug report and feature request forms, which ask
 for the module and apply its `module:*` label automatically. The PR template
