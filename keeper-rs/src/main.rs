@@ -20,18 +20,93 @@ mod tx;
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use config::Config;
+use config::{Config, LogFormat};
 use metrics::Metrics;
 use registry::{batches, halves, BatchOutcome, Registry};
 
-fn log(message: impl AsRef<str>) {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    println!("[{now}] {}", message.as_ref());
+#[derive(Clone, Copy, Debug)]
+struct Logger {
+    format: LogFormat,
+}
+
+impl Logger {
+    fn new(format: LogFormat) -> Self {
+        Self { format }
+    }
+
+    fn info(&self, message: impl AsRef<str>) {
+        println!(
+            "{}",
+            format_log_line(self.format, "info", message.as_ref(), SystemTime::now())
+        );
+    }
+
+    fn warn(&self, message: impl AsRef<str>) {
+        println!(
+            "{}",
+            format_log_line(self.format, "warn", message.as_ref(), SystemTime::now())
+        );
+    }
+
+    fn error(&self, message: impl AsRef<str>) {
+        eprintln!(
+            "{}",
+            format_log_line(self.format, "error", message.as_ref(), SystemTime::now())
+        );
+    }
+}
+
+/// Formats a `SystemTime` as UTC ISO-8601 (`YYYY-MM-DDTHH:MM:SS.mmmZ`), matching
+/// the TypeScript keeper's `Date#toISOString`.
+fn format_iso8601_utc(now: SystemTime) -> String {
+    let dur = now.duration_since(UNIX_EPOCH).unwrap_or_default();
+    let total_secs = dur.as_secs();
+    let millis = dur.subsec_millis();
+    let days = (total_secs / 86_400) as i64;
+    let secs_of_day = total_secs % 86_400;
+    let hour = secs_of_day / 3_600;
+    let minute = (secs_of_day % 3_600) / 60;
+    let second = secs_of_day % 60;
+
+    // Howard Hinnant's civil-from-days algorithm (days since 1970-01-01).
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let mut year = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    if month <= 2 {
+        year += 1;
+    }
+
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{millis:03}Z")
+}
+
+fn format_log_line(format: LogFormat, level: &str, message: &str, now: SystemTime) -> String {
+    match format {
+        LogFormat::Json => serde_json::json!({
+            "time": format_iso8601_utc(now),
+            "level": level,
+            "msg": message,
+        })
+        .to_string(),
+        LogFormat::Text => {
+            let secs = now
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            if level == "info" {
+                format!("[{secs}] {message}")
+            } else {
+                format!("[{secs}] {} {message}", level.to_ascii_uppercase())
+            }
+        }
+    }
 }
 
 /// What one tick did. Every due job lands in exactly one outcome.
@@ -74,6 +149,7 @@ async fn tick(
     batch_size: usize,
     fee_is_native: bool,
     quarantine: &mut Quarantine,
+    logger: Logger,
 ) -> Result<TickSummary, tx::Error> {
     let mut summary = TickSummary::default();
     quarantine.next();
@@ -106,23 +182,23 @@ async fn tick(
                     .insert(batch[0], quarantine.tick + Quarantine::TICKS);
                 summary.quarantined += 1;
                 summary.skipped += 1;
-                log(format!("job {}: set aside ({reason})", batch[0]));
+                logger.warn(format!("job {}: set aside ({reason})", batch[0]));
             }
             Ok(BatchOutcome::Executed { ran, earned, hash }) => {
                 summary.batches += 1;
                 summary.executed += ran.len() as u64;
                 summary.skipped += size - ran.len() as u64;
                 summary.earned += earned;
-                log(format!("executed {} {hash}", join(&ran)));
+                logger.info(format!("executed {} {hash}", join(&ran)));
             }
             Ok(BatchOutcome::Simulated(ran)) => {
                 summary.executed += ran.len() as u64;
                 summary.skipped += size - ran.len() as u64;
-                log(format!("would execute {} (dry run)", join(&ran)));
+                logger.info(format!("would execute {} (dry run)", join(&ran)));
             }
             Ok(BatchOutcome::Skipped(reason)) => {
                 summary.skipped += size;
-                log(format!("{label}: skipped ({reason})"));
+                logger.info(format!("{label}: skipped ({reason})"));
             }
             // One expensive job can sink the batch: try what runs in halves.
             Ok(BatchOutcome::Unprofitable { ran, .. }) if ran.len() > 1 => {
@@ -134,14 +210,14 @@ async fn tick(
             Ok(BatchOutcome::Unprofitable { ran, earned, cost }) => {
                 summary.unprofitable += ran.len() as u64;
                 summary.skipped += size - ran.len() as u64;
-                log(format!(
+                logger.warn(format!(
                     "{label}: unprofitable (earns {earned}, costs ~{cost} stroops)"
                 ));
             }
             // Another keeper may have run them first; that's expected.
             Err(err) => {
                 summary.failed += size;
-                log(format!("{label}: send failed ({err})"));
+                logger.warn(format!("{label}: send failed ({err})"));
             }
         }
     }
@@ -276,8 +352,13 @@ async fn main() {
         config.network.clone(),
         config.dry_run,
     );
-    let (batch_size, metrics_port, inclusion_fee) =
-        (config.batch_size, config.metrics_port, config.inclusion_fee);
+    let (batch_size, metrics_port, inclusion_fee, log_format) = (
+        config.batch_size,
+        config.metrics_port,
+        config.inclusion_fee,
+        config.log_format,
+    );
+    let logger = Logger::new(log_format);
     let registry = match Registry::new(config) {
         Ok(r) => r,
         Err(e) => {
@@ -307,7 +388,7 @@ async fn main() {
             std::process::exit(1);
         }
     };
-    log(format!(
+    logger.info(format!(
         "keeper {} on {network}, batches of {batch_size}{}{}",
         registry.keeper_address(),
         if metrics_port != 0 {
@@ -332,11 +413,19 @@ async fn main() {
     let mut quarantine = Quarantine::default();
     loop {
         let started = Instant::now();
-        match tick(&registry, batch_size, fee_is_native, &mut quarantine).await {
+        match tick(
+            &registry,
+            batch_size,
+            fee_is_native,
+            &mut quarantine,
+            logger,
+        )
+        .await
+        {
             Ok(s) => {
                 record(&metrics, &s, started.elapsed(), inclusion_fee);
                 metrics.record_success(metrics::now_ms());
-                log(format!(
+                logger.info(format!(
                     "tick: {} jobs, {} due, {} executed, {} skipped, {} unprofitable, {} failed in {:.1}s",
                     s.checked,
                     s.due,
@@ -354,7 +443,7 @@ async fn main() {
                     &[],
                     1.0,
                 );
-                log(format!("tick failed: {e}"));
+                logger.error(format!("tick failed: {e}"));
             }
         }
         if once {
@@ -363,9 +452,50 @@ async fn main() {
         tokio::select! {
             _ = tokio::time::sleep(interval) => {}
             signal = shutdown.recv() => {
-                log(format!("shutting down ({signal})"));
+                logger.info(format!("shutting down ({signal})"));
                 break;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_iso8601_utc_timestamps() {
+        assert_eq!(format_iso8601_utc(UNIX_EPOCH), "1970-01-01T00:00:00.000Z");
+        // 2024-02-29T12:34:56.789Z (leap day)
+        let ts = UNIX_EPOCH + Duration::from_millis(1_709_210_096_789);
+        assert_eq!(format_iso8601_utc(ts), "2024-02-29T12:34:56.789Z");
+    }
+
+    #[test]
+    fn formats_text_log_lines() {
+        let ts = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        assert_eq!(
+            format_log_line(LogFormat::Text, "info", "tick ok", ts),
+            "[1700000000] tick ok"
+        );
+        assert_eq!(
+            format_log_line(LogFormat::Text, "warn", "low balance", ts),
+            "[1700000000] WARN low balance"
+        );
+        assert_eq!(
+            format_log_line(LogFormat::Text, "error", "tick failed", ts),
+            "[1700000000] ERROR tick failed"
+        );
+    }
+
+    #[test]
+    fn formats_json_log_lines() {
+        let ts = UNIX_EPOCH + Duration::from_millis(1_709_210_096_789);
+        let line = format_log_line(LogFormat::Json, "error", "failed: \"rpc\"\nretry", ts);
+        assert!(!line.contains('\n'), "JSON log must stay on a single line");
+        let parsed: serde_json::Value = serde_json::from_str(&line).expect("valid JSON");
+        assert_eq!(parsed["time"], "2024-02-29T12:34:56.789Z");
+        assert_eq!(parsed["level"], "error");
+        assert_eq!(parsed["msg"], "failed: \"rpc\"\nretry");
     }
 }
