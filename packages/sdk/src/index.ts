@@ -45,7 +45,7 @@ export {
   type FeeRpc,
 } from "./fees.js";
 export * from "./registryEvents.js";
-export { TESTNET, type NetworkConfig } from "./networks.js";
+export { LOCAL, MAINNET, TESTNET, type NetworkConfig, type NetworkDefaults } from "./networks.js";
 export type {
   Config,
   Job,
