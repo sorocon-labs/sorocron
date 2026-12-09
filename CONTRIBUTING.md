@@ -1,251 +1,138 @@
 # Contributing to SoroCron
 
-The repo is split into seven modules so that **several people can work at once
-without tripping over each other**. Most of the rules below exist to protect
-that.
+Thanks for helping! This project is deliberately structured so several people
+can work in parallel with minimal merge conflicts.
 
 Everyone taking part is expected to follow the
 [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Module ownership map
 
-| Module | Paths | Label | Depends on | Depended on by |
-|---|---|---|---|---|
-| 1. Contracts | `contracts/registry`, `executor`, `ttl-guardian`, `testkit`, `bench`, `interfaces` | `module:contracts` | `soroban-sdk` | Modules 2, 3, 4 |
-| 2. Examples | `contracts/examples`, `integration-tests`, `docs/tutorials` | `module:examples` | Module 1 | nothing |
-| 3. Keeper | `keeper-bot`, `keeper-rs` | `module:keeper` | Module 1 (over RPC), Module 4 | Module 6 |
-| 4. SDK | `packages/sdk`, `packages/react` | `module:sdk` | Module 1 (over RPC) | Modules 3, 5 |
-| 5. App | `app` | `module:app` | Module 4 | nothing |
-| 6. Deploy | `deploy`, `deployments`, `keeper-bot/Dockerfile` | `module:deploy` | Module 3 | nothing |
-| 7. DevX | `.github`, `scripts`, `book`, `docs`, `justfile` | `module:devx` | nothing | nothing |
+| module | paths | label | covers |
+|--------|-------|-------|--------|
+| 1. Contracts | `contracts/registry`, `executor`, `ttl-guardian`, `testkit`, `bench`, `interfaces` | `module:contracts` | job registry, scheduling, keeper staking and fees, executor, TTL Guardian |
+| 2. Examples | `contracts/examples`, `integration-tests`, `docs/tutorials` | `module:examples` | example targets and resolvers, Soroswap replays, tutorials |
+| 3. Keeper | `keeper-bot`, `keeper-rs` | `module:keeper` | the TypeScript keeper and CLI, the Rust keeper |
+| 4. SDK | `packages/sdk`, `packages/react` | `module:sdk` | `@sorocron/sdk` and the `@sorocron/react` hooks |
+| 5. App | `app` | `module:app` | the web dashboard |
+| 6. Deploy | `deploy`, `deployments`, `keeper-bot/Dockerfile` | `module:deploy` | Helm, systemd, Prometheus, Grafana, deployed addresses |
+| 7. DevX | `.github`, `scripts`, `book`, `docs`, `justfile` | `module:devx` | CI, snapshot and release scripts, docs site |
 
-Each module has a reviewer who keeps its interface. Anyone can open a PR
-against any module. The labeler applies the `module:*` label from the paths a
-PR touches ([`.github/labeler.yml`](.github/labeler.yml)), and each module has
-a page in [`docs/modules/`](docs/modules).
-
-### Why the graph is this shape
-
-**Nothing off-chain links against the contracts.** The SDK and both keepers
-talk to the registry over RPC, through its functions, errors and events. That
-public interface is recorded in `contracts/interfaces/`, and CI fails when the
-code and the recorded interface disagree. So the contract module can change
-its internals freely, and every change to what others see shows up as a diff
-in review.
-
-**The Rust keeper shares no code with the rest of the repo.** It reads the
-same environment variables as the TypeScript keeper (and
-`deployments/<network>.json` for the registry address) and speaks to the
-registry directly, so it can be worked on without Node installed.
+The labeler applies the `module:*` label from the paths a PR touches (see
+`.github/labeler.yml`), and each module has a page in
+[`docs/modules/`](docs/modules).
 
 Rules of the road:
 
-- **Stay inside one module** wherever you can. A PR that touches three
-  modules needs three reviewers and blocks three people. If an issue really
-  needs two, say so in the PR.
+- **Stay inside your module.** If an issue really needs two, say so in the PR.
 - **Error codes are append-only.** Never renumber or reuse a code in
   `contracts/registry/src/errors.rs`: clients and keepers match on the
   numbers.
 - **Storage keys are fixed.** Do not change the structure of the keys in
   `storage.rs`; document any schema change in
-  [`docs/architecture.md`](docs/architecture.md).
+  [docs/architecture.md](docs/architecture.md).
 - **Events change in one PR, everywhere.** A change to `events.rs` also
   regenerates the SDK's `registryEvents.ts` and updates the keepers.
 
-## The interfaces
+## How the pieces talk
 
-Four contracts hold the system together. Keep them small; changing them costs
-everyone.
+Nothing off-chain links against the contracts. The SDK and both keepers talk
+to the registry over RPC, through its functions, errors and events. That
+public interface is recorded in `contracts/interfaces/`, and CI fails when the
+code and the recording disagree. After changing a contract's functions, errors
+or events:
 
-| Contract | Defined in | Consumed by |
-|---|---|---|
-| Contract functions, errors and events | `contracts/*/src`, recorded in `contracts/interfaces/` | SDK, both keepers, app, every integrator |
-| Registry events | `contracts/registry/src/events.rs` | `packages/sdk/src/registryEvents.ts`, the TypeScript keeper's job index |
-| Deployment records | `deployments/<network>.json` | SDK `TESTNET`, keepers, CLI |
-| Keeper metrics | `keeper-bot/src/metrics.ts`, `keeper-rs/src/metrics.rs` | `deploy/prometheus` alerts, `deploy/grafana` dashboard |
-
-### Contract interfaces
-
-After changing a contract's functions, errors or events, rebuild and rewrite
-the snapshots, then commit the result so reviewers see the diff:
-
-```bash
+```sh
 stellar contract build && scripts/contract-snapshots.sh
+python scripts/gen-events.py    # only if events.rs changed
 ```
 
-CI runs `scripts/contract-snapshots.sh --check` and fails when they are out of
-date. It also records each contract's WASM size in `contracts/wasm-sizes.txt`.
+Commit the result so reviewers see the interface diff.
 
-### Registry events
+The other shared files:
 
-`packages/sdk/src/registryEvents.ts` is generated from the registry's
-interface by `python scripts/gen-events.py`. The SDK test
-`registryEvents.test.ts` fails when an event or field is missing from it, so
-rerun the script after changing `events.rs`.
+- `deployments/<network>.json` holds the deployed addresses.
+  `scripts/sync-deployment.mjs` copies testnet's into the SDK's `TESTNET`;
+  never edit the two by hand separately.
+- The Grafana dashboard and Prometheus alerts may only query metrics the
+  keepers export. `node scripts/check-monitoring.mjs` checks that, and CI
+  runs it.
 
-### Deployment records
+The design decisions behind this are recorded in [docs/adr/](docs/adr/README.md).
 
-`deployments/testnet.json` is the source of truth for the public testnet
-addresses. `scripts/sync-deployment.mjs` copies it into the SDK's `TESTNET`
-on redeploy; never edit the two by hand separately.
-
-### Keeper metrics
-
-The Grafana dashboard and the Prometheus alerts may only query metrics the
-keepers export. `node scripts/check-monitoring.mjs` checks that, and CI runs
-it. Renaming a metric means updating both keepers, the alerts and the
-dashboard in the same PR.
-
-## Architecture decisions
-
-Decisions that shape the module graph or the contracts above are recorded as
-short ADRs in [`docs/adr/`](docs/adr/README.md), with an overview in
-[`docs/architecture.md`](docs/architecture.md). If a change revisits a settled
-decision, add a new ADR that supersedes the old one instead of rewriting
-history.
-
-## Getting set up
+## Development
 
 You need Rust 1.91.1 or newer with the `wasm32v1-none` target (1.93 for the
-Rust keeper), the Stellar CLI 30 and Node 22. [docs/install.md](docs/install.md)
-has the details.
+Rust keeper), the Stellar CLI 30 and Node 22. See
+[docs/install.md](docs/install.md), or open the dev container
+(`.devcontainer/`, also used by Codespaces), which installs all of it.
 
-```bash
-rustup target add wasm32v1-none
-rustup component add rustfmt clippy
-cargo install --locked stellar-cli
-npm ci
-```
-
-The dev container (`.devcontainer/`, also used by Codespaces) installs all of
-this, plus `just` and Docker, and runs `npm ci` for you. When CI moves to a new
-Stellar CLI, update `STELLAR_CLI_VERSION` in `.devcontainer/setup.sh` too.
-
-The common commands are [`just`](https://just.systems) recipes:
-
-```bash
+```sh
 just build           # stellar contract build
 just test            # cargo test
 just lint            # cargo fmt --all --check && cargo clippy --all-targets -- -D warnings
 just test-ts         # npm test: SDK, React hooks, keeper, app
 just typecheck       # npm run typecheck
-just docs            # build the docs site (needs mdbook)
 just snapshots       # rebuild and rewrite contract interface snapshots
 just check           # everything CI runs on a PR, except the end-to-end job
 ```
 
 The recipes call `cargo`, `npm`, `node`, `bash` and `mdbook` directly, so
-they work the same on Linux, macOS and Git Bash on Windows.
+they work the same on Linux, macOS and Git Bash on Windows. Run `just check`
+before opening a pull request.
 
-## Working on one module
+End-to-end check on a local network (what CI runs, no testnet funds needed):
 
-```bash
-cargo test -p sorocron-registry                      # one contract
-cargo test --manifest-path keeper-rs/Cargo.toml      # the Rust keeper
-npm test -w @sorocron/sdk                            # one TypeScript package
-npm test -w sorocron-keeper-bot
-```
-
-The keepers, SDK and app can be run against a local network with no testnet
-funds. This is what CI's end-to-end job does on every pull request:
-
-```bash
+```sh
 docker run -d -p 8000:8000 stellar/quickstart --local
 export STELLAR_NETWORK=local
-npm run deploy -w sorocron-keeper-bot    # deploys and writes keeper-bot/.env
-npm run demo -w sorocron-keeper-bot      # stake, schedule two jobs, run both
-npm run keeper -- --once                 # one keeper pass
+npm run deploy -w sorocron-keeper-bot
+npm run demo -w sorocron-keeper-bot
+npm run keeper -- --once
 ```
 
-## Tests
+## Changelog
 
-- **New behaviour needs a test.** Bug fixes need one that fails before the
-  fix.
-- **Contract changes test the failure paths too:** unauthorized callers,
-  bad arguments and every error the change can return, not only the happy
-  path.
-- **Schedule and fee math has property tests.** Extend them when you change
-  that math; CI runs them as the fuzz step.
-- **Tests must not need the network.** Contract tests run in the
-  `soroban-sdk` test environment, and TypeScript tests use fakes. Anything
-  that needs a real network belongs in the end-to-end job.
+Add a line under `[Unreleased]` in `CHANGELOG.md` for anything a user, keeper
+operator or integrator would notice. Changes to contract error codes and event
+fields are always called out there. Commit titles follow
+[Conventional Commits](https://www.conventionalcommits.org) with the area as
+the scope: `feat(registry): ...`, `fix(keeper): ...`.
 
-## Style
+## Ground rules
 
-Contracts:
-
-- **`#![no_std]` and a size budget.** Soroban rejects WASM over 64 KB and CI
-  enforces 60,000 bytes. Doc comments (`///`) on exported functions, types,
-  events and errors are copied into the WASM, so keep them to one sentence and
-  put longer notes in `//` comments. See
-  [the size budget](docs/costs.md#wasm-size-budget) and
-  `python scripts/spec-sizes.py`.
-- **Checks, then effects, then interactions.** Validate and update storage
-  before calling another contract or moving tokens.
-- **Extend TTLs on every persistent read and write**, with the helpers in
-  `storage.rs`.
-- **Events are public API.** Emit a typed `#[contractevent]` for every state
-  change, and do not rename or remove fields.
+- **Never invent Soroban/Stellar APIs.** Check the
+  [official docs](https://developers.stellar.org) or docs.rs for
+  [soroban-sdk](https://docs.rs/soroban-sdk); if unsure, mark it
+  `// TODO(verify)` and say so in the PR.
+- Contracts are `#![no_std]` and fit a 60,000-byte WASM budget. Doc comments
+  (`///`) on exported items are copied into the WASM, so keep them to one
+  sentence (see [the size budget](docs/costs.md#wasm-size-budget)).
+- Checks, then effects, then interactions: validate and update storage before
+  calling another contract or moving tokens. Extend TTLs on every persistent
+  read and write with the helpers in `storage.rs`.
 - **No privileged backdoors.** The admin can never move users' funds. Read
   [docs/security.md](docs/security.md).
-
-Everywhere:
-
-- Comments explain **why**, not what. A comment restating the code is noise.
-- TypeScript is `strict`. Avoid `any` in new code; use `unknown` and narrow.
-- **Never invent Soroban or Stellar APIs.** Check the
-  [official docs](https://developers.stellar.org) or
-  [docs.rs/soroban-sdk](https://docs.rs/soroban-sdk). If you are unsure, mark
-  it `// TODO(verify)` and say so in the PR.
-- No new dependencies without a sentence in the PR on why. CI checks licenses
-  and sources with `cargo deny` and audits both Rust workspaces and npm.
-- CI runs a spell check (`typos`, settings in `_typos.toml`) and checks
-  Markdown links.
-
-## Pull requests
-
-1. Branch from `main`.
-2. Titles follow [Conventional Commits](https://www.conventionalcommits.org)
-   with the area as the scope: `feat(registry): ...`, `fix(keeper): ...`,
-   `docs(sdk): ...`. Say so in the title when a contract's public interface
-   changes.
-3. Put `Closes #N` in the description for each issue it resolves. GitHub
-   closes the issue when the PR merges; contributors cannot close issues by
-   hand.
-4. `just check` must pass. CI also runs the end-to-end job on a local
-   network, contract coverage, the WASM size budget and the minimum Rust
-   versions.
-5. Commit regenerated snapshots and generated files with the change that
-   caused them, update `docs/` when behaviour changes, and add a line under
-   `[Unreleased]` in `CHANGELOG.md` for anything a user, keeper operator or
-   integrator would notice.
-6. **One issue per PR, touching only the files it needs.** Refactoring and
-   unrelated formatting go in their own PR.
+- Contract changes test the failure paths too: unauthorized callers, bad
+  arguments and every error the change can return. Tests never need the
+  network; that belongs in the end-to-end job.
+- No secrets in code or config: workflows reference GitHub secrets only.
+- No new dependencies without a sentence in the PR on why.
+- Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md),
+  never in a public issue.
 
 ## Picking up work
 
-[ISSUES.md](ISSUES.md) lists scoped issues per module, tagged **trivial** /
-**medium** / **high** by implementation effort, with a "Where to start" list of
-`good first issue`s. Every one is also a
-[GitHub issue](https://github.com/sorocon-labs/sorocron/issues) with the same
-number. Filter by module with the `module:*` labels; `Stellar Wave` marks
-issues eligible for the Drips Stellar Wave.
+[ISSUES.md](ISSUES.md) lists scoped issues per module, tagged `trivial` /
+`medium` / `high`. Comment on the GitHub issue to claim it, then start; you do
+not need to wait to be assigned. PRs should include tests, update `docs/` when
+behaviour changes, and put `Closes #N` in the description: GitHub closes the
+issue when the PR merges, and contributors cannot close issues by hand.
 
-**Comment on the issue before you start it**, so others know it is taken. You
-do not need to wait to be assigned. Several issues overlap, and ISSUES.md says
-so where they do: if someone has already taken an overlapping issue, agree on
-the split there first. If you stop, or are blocked for more than 48 hours, say
-so on the issue.
-
-For a new issue, use the bug report or feature request form: it asks for the
-module and labels the issue automatically. Describe the user-visible symptom:
-"a job paid in USDC is never executed" beats "fee check is wrong".
-
-## Security
-
-Do not report vulnerabilities in public issues. Report them privately through
-[GitHub Security Advisories](https://github.com/sorocon-labs/sorocron/security/advisories/new),
-as described in [SECURITY.md](SECURITY.md).
+New issues go through the bug report and feature request forms, which ask
+for the module and apply its `module:*` label automatically. The PR template
+has the checklist reviewers expect: tests, docs and a `CHANGELOG.md` entry
+under `[Unreleased]`.
 
 ## Releasing
 
@@ -256,4 +143,5 @@ testnet.
 
 ## License
 
-Contributions are accepted under the [MIT License](LICENSE).
+By contributing you agree your contributions are licensed under the
+[MIT License](LICENSE).
