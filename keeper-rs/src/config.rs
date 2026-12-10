@@ -10,6 +10,12 @@ pub const TESTNET_PASSPHRASE: &str = "Test SDF Network ; September 2015";
 pub const MAINNET_PASSPHRASE: &str = "Public Global Stellar Network ; September 2015";
 pub const LOCAL_PASSPHRASE: &str = "Standalone Network ; February 2017";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LogFormat {
+    Text,
+    Json,
+}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     pub network: String,
@@ -33,6 +39,8 @@ pub struct Config {
     /// When fees aren't paid in XLM, skip batches costing more than this per
     /// job, in stroops. 0 sends any batch.
     pub max_cost_per_job: i128,
+    /// Output format for log lines (`text` or `json`).
+    pub log_format: LogFormat,
 }
 
 #[derive(Debug)]
@@ -100,6 +108,13 @@ fn registry_from_deployments(network: &str) -> Option<String> {
     }
 }
 
+pub fn parse_log_format(raw: Option<&str>) -> LogFormat {
+    match raw.map(str::trim) {
+        Some(v) if v.eq_ignore_ascii_case("json") => LogFormat::Json,
+        _ => LogFormat::Text,
+    }
+}
+
 impl Config {
     pub fn from_env(args: &[String]) -> Result<Self, ConfigError> {
         let network = env::var("STELLAR_NETWORK").unwrap_or_else(|_| "testnet".into());
@@ -146,6 +161,7 @@ impl Config {
                     .map_err(|_| ConfigError(format!("{name} must be a number (got {v})"))),
             }
         };
+        let log_format = parse_log_format(env::var("LOG_FORMAT").ok().as_deref());
         Ok(Config {
             network,
             rpc_url,
@@ -161,6 +177,7 @@ impl Config {
             metrics_port: u16::try_from(number("METRICS_PORT", 0)?)
                 .map_err(|_| ConfigError("METRICS_PORT must be a port number".into()))?,
             max_cost_per_job: number("MAX_COST_PER_JOB_STROOPS", 10_000_000)?,
+            log_format,
         })
     }
 }
@@ -194,5 +211,15 @@ mod tests {
             "http://localhost:8000/rpc"
         );
         assert!(network_defaults("moon").is_err());
+    }
+
+    #[test]
+    fn parses_log_format() {
+        assert_eq!(parse_log_format(None), LogFormat::Text);
+        assert_eq!(parse_log_format(Some("")), LogFormat::Text);
+        assert_eq!(parse_log_format(Some("text")), LogFormat::Text);
+        assert_eq!(parse_log_format(Some("other")), LogFormat::Text);
+        assert_eq!(parse_log_format(Some("json")), LogFormat::Json);
+        assert_eq!(parse_log_format(Some(" JSON ")), LogFormat::Json);
     }
 }

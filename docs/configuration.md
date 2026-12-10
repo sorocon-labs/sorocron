@@ -39,7 +39,7 @@ The TypeScript keeper, the CLI and the deploy and demo scripts read environment 
 | Variable | Default | Rust keeper | Notes |
 |---|---|---|---|
 | `METRICS_PORT` | `9464` (TypeScript), off (Rust) | yes | Serves `/metrics` and `/healthz`. `0` or empty disables |
-| `LOG_FORMAT` | `text` | no | `json` for one JSON object per line |
+| `LOG_FORMAT` | `text` | yes | `json` for one JSON object per line |
 | `MIN_BALANCE_XLM` | `5` | no | Warn when the keeper's or a channel's balance drops below this |
 | `ALERT_WEBHOOK_URL` | | no | Post alerts to a webhook |
 | `ALERT_FORMAT` | `generic` | no | `discord`, `slack` or `generic` |

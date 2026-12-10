@@ -23,6 +23,7 @@ cargo run --release -- --dry-run --once # simulate only, never send
 | `BATCH_SIZE` | `10` jobs per `execute_batch` (at most 20) |
 | `MIN_PROFIT_STROOPS` | `0`: skip batches whose XLM fees don't cover the network cost by this much |
 | `METRICS_PORT` | off; set it to serve `/metrics` and `/healthz` |
+| `LOG_FORMAT` | `text`; set to `json` for one JSON object per line |
 | `MAX_COST_PER_JOB_STROOPS` | `10000000`: when jobs pay in another token, the most network cost per job it accepts |
 
 Before signing, it checks the transaction authorizes nothing but
