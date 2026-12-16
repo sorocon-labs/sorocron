@@ -1,23 +1,32 @@
 # Soroswap integration regression tests
 
-Runs the **current checkout's** DCA and limit-order WASM against real Soroswap
-router/pool code and state captured from Stellar mainnet. Execution is local;
-there are no wallet, deployment or transaction-submission steps.
+Runs the **current checkout's** DCA and limit-order WASM against Soroswap
+and the subscription WASM against the USDC Stellar Asset Contract (SAC).
+Kanatoko replays captured Stellar mainnet state locally. No wallet or
+transaction submission is needed.
 
 From the repository root, with Rust and Stellar CLI installed:
 
 ```sh
 stellar contract build --locked --package sorocron-example-dca --out-dir integration-tests/soroswap/wasm
 stellar contract build --locked --package sorocron-example-limit-order --out-dir integration-tests/soroswap/wasm
+stellar contract build --locked --package sorocron-example-subscription
 cargo test --locked --manifest-path integration-tests/soroswap/Cargo.toml
 ```
 
-Three tests verify:
+The subscription test reads the WASM from `target/wasm32v1-none/release/`,
+where the workspace build already puts it before CI runs the replay step.
+
+Four tests verify:
 
 - DCA swaps through the real router, refuses an immediate retry, and runs again
   after one interval.
 - A funded limit order fills through the real router exactly once.
 - The real router rejects `deadline == now` with error 503 and accepts `now + 1`.
+- A subscription charges 10 USDC on the last ledger of a 20 USDC allowance.
+  At the next billing period the remaining 10 USDC has expired. The charge
+  fails without moving funds. Renewing the allowance lets the merchant
+  collect that period's payment exactly once.
 
 The router requires a strictly future deadline. An invocation keeps the same
 ledger timestamp through its nested calls, so `now + 1` is sufficient. Before
@@ -33,7 +42,8 @@ source before the test. Do not replace this build with an old example binary.
 
 Accounts and funding are local, and authorization is mocked. These checks do
 not establish production signatures, fees, transaction admission or deployment
-safety. A passing test means the exercised swaps work under these conditions.
+safety. The subscription test uses the SAC's own allowance and transfer
+logic. It advances the ledger sequence for expiry and the timestamp for billing.
 
 Replay is strictly offline and rejects unknown keys. The first build fetches
 Cargo dependencies; after that, `cargo test --locked --offline --manifest-path
