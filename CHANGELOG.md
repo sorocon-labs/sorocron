@@ -5,7 +5,7 @@ All notable changes to SoroCron are documented here. The format follows [Keep a 
 ## [Unreleased]
 
 ### Fixed
-- The Soroswap replay tests now use Kanatoko 30.1.1 so Cargo can resolve their dependencies without the yanked serde 1.0.229 release.
+- **Soroswap replays no longer require the yanked serde 1.0.229 release.** The test workspace now requires Kanatoko 30.1.1 or later in the 30.x series.
 - **`oracle-trigger` never fires on a stale price.** Each pushed price is stored with the ledger time, the constructor takes a `max_age` in seconds (and `set_max_age` changes it), and `should_run` returns `false` once the price is older. Before, a feed that stopped updating kept firing jobs on its last price. ([#192](https://github.com/sorocon-labs/sorocron/issues/192))
 - **`jobs list --status` rejects unknown statuses** instead of printing "No jobs." for a typo, and lists the valid ones. ([#205](https://github.com/sorocon-labs/sorocron/issues/205))
 - **The Rust keeper stops cleanly on SIGTERM**, which Docker, systemd and Kubernetes send, instead of being killed mid-tick after the grace period. A Ctrl+C or SIGTERM during a tick now waits for the tick to finish; before, a Ctrl+C that arrived mid-tick was lost. ([#203](https://github.com/sorocon-labs/sorocron/issues/203))
