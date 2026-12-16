@@ -10,4 +10,4 @@ description = "SoroCron examples against captured Soroswap contracts"
 [workspace]
 
 [dev-dependencies]
-kanatoko = "30.1"
+kanatoko = "30.1.1"
