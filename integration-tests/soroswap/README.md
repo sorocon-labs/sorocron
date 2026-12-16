@@ -10,12 +10,9 @@ From the repository root, with Rust and Stellar CLI installed:
 ```sh
 stellar contract build --locked --package sorocron-example-dca --out-dir integration-tests/soroswap/wasm
 stellar contract build --locked --package sorocron-example-limit-order --out-dir integration-tests/soroswap/wasm
-stellar contract build --locked --package sorocron-example-subscription
+stellar contract build --locked --package sorocron-example-subscription --out-dir integration-tests/soroswap/wasm
 cargo test --locked --manifest-path integration-tests/soroswap/Cargo.toml
 ```
-
-The subscription test reads the WASM from `target/wasm32v1-none/release/`,
-where the workspace build already puts it before CI runs the replay step.
 
 Four tests verify:
 

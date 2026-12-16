@@ -19,10 +19,9 @@ mod limit_order {
 }
 
 mod subscription {
+    #![allow(clippy::too_many_arguments)]
     use kanatoko::soroban_sdk;
-    soroban_sdk::contractimport!(
-        file = "../../target/wasm32v1-none/release/sorocron_example_subscription.wasm"
-    );
+    soroban_sdk::contractimport!(file = "wasm/sorocron_example_subscription.wasm");
 }
 
 const ROUTER: &str = "CAG5LRYQ5JVEUI5TEID72EYOVX44TTUJT5BQR2J6J77FH65PCCFAJDDH";
