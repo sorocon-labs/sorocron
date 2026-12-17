@@ -13,6 +13,9 @@
  * keeper-bot/.env and deployments/<network>.json, like the keeper. Read-only
  * commands work without a key.
  */
+import { realpathSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Command } from "commander";
 import {
   SoroCron,
@@ -30,6 +33,7 @@ import {
 import { Alerter, type WebhookFormat } from "./alerts.js";
 import { EXPLORER, connect, keypairFromEnv, networkConfig } from "./config.js";
 import { details, table } from "./format.js";
+import { loadJobsForList } from "./listJobs.js";
 import { OwnerWatch } from "./ownerAlerts.js";
 import { parseArgSpec, parseDaily, parseDuration, parseStatus, parseTime, parseWeekly } from "./parse.js";
 import { planTopUp } from "./topup.js";
@@ -106,8 +110,7 @@ jobs
     const status = opts.status === undefined ? undefined : parseStatus(opts.status);
     const cron = await client();
     const owner = opts.mine ? keypairFromEnv().publicKey() : opts.owner;
-    let list: Job[] = await cron.allJobs();
-    if (owner) list = list.filter((j) => j.owner === owner);
+    let list: Job[] = await loadJobsForList(cron, owner);
     const t = now();
     if (status) list = list.filter((j) => jobStatus(j, t) === status);
     if (json()) return out(list.map((j) => jobView(j, t)), () => "");
@@ -468,18 +471,26 @@ program
     );
   });
 
-program.parseAsync().catch((err: unknown) => {
-  if (json()) {
-    // Contract errors keep their code and name so scripts can branch on them.
-    const error =
-      err instanceof SoroCronError
-        ? { code: err.code, name: err.errorName, message: err.message }
-        : { code: null, name: null, message: err instanceof Error ? err.message : String(err) };
-    console.error(toJson({ error }));
-  } else if (err instanceof SoroCronError) {
-    console.error(`Error ${err.code} (${err.errorName}): ${err.message}`);
-  } else {
-    console.error(err instanceof Error ? err.message : String(err));
-  }
-  process.exit(1);
-});
+export { program };
+
+const isDirectRun =
+  Boolean(process.argv[1]) &&
+  realpathSync(resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url));
+
+if (isDirectRun) {
+  program.parseAsync().catch((err: unknown) => {
+    if (json()) {
+      // Contract errors keep their code and name so scripts can branch on them.
+      const error =
+        err instanceof SoroCronError
+          ? { code: err.code, name: err.errorName, message: err.message }
+          : { code: null, name: null, message: err instanceof Error ? err.message : String(err) };
+      console.error(toJson({ error }));
+    } else if (err instanceof SoroCronError) {
+      console.error(`Error ${err.code} (${err.errorName}): ${err.message}`);
+    } else {
+      console.error(err instanceof Error ? err.message : String(err));
+    }
+    process.exit(1);
+  });
+}
