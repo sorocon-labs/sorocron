@@ -28,6 +28,7 @@ jobs:
           mkdir -p integration-tests/soroswap/wasm
           cp target/wasm32v1-none/release/sorocron_example_dca.wasm integration-tests/soroswap/wasm/
           cp target/wasm32v1-none/release/sorocron_example_limit_order.wasm integration-tests/soroswap/wasm/
+          cp target/wasm32v1-none/release/sorocron_example_subscription.wasm integration-tests/soroswap/wasm/
           manifest=integration-tests/soroswap/Cargo.toml
           cargo fmt --manifest-path "$manifest" --all -- --check
           cargo fetch --locked --manifest-path "$manifest"
