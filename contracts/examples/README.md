@@ -22,6 +22,7 @@ use that shape.
 | [`dca`](dca) | `swap_tranche()` daily | Dollar-cost averaging through a Soroswap router that can't be drained ([walkthrough](../../docs/tutorials/dca.md)) |
 | [`subscription`](subscription) | `charge(subscriber)` each period | Recurring payments pulled from a SEP-41 allowance, at most once per period |
 | [`limit-order`](limit-order) | `fill()` | A limit order that fills once the market reaches the limit ([tutorial](../../docs/tutorials/limit-order.md)) |
+| [`liquidation-position`](liquidation-position) | `liquidate()` | A lending position that liquidates when its health factor drops below 1, using Reflector prices ([tutorial](../../docs/tutorials/liquidation.md)) |
 | [`timelock`](timelock) | `execute_ready()` hourly | A DAO timelock whose passed proposals execute themselves |
 | [`self-extending`](self-extending) | `extend_ttl()` daily | Keeping persistent storage from being archived |
 

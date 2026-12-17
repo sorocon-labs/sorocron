@@ -11,9 +11,9 @@ Example targets and resolvers that show what to automate with SoroCron, plus the
 | `contracts/examples/<name>` | 14 example contracts, each a workspace member with its own tests |
 | `contracts/examples/README.md` | What each example calls or checks, and how to schedule it |
 | `integration-tests/soroswap` | Replays of the `dca` and `limit-order` examples against real Soroswap router WASM (a separate Cargo workspace) |
-| `docs/tutorials/dca.md`, `docs/tutorials/limit-order.md` | Step-by-step tutorials |
+| `docs/tutorials/dca.md`, `docs/tutorials/limit-order.md`, `docs/tutorials/liquidation.md`, `docs/tutorials/ttl-guardian.md` | Step-by-step tutorials |
 
-Targets: `counter`, `vesting`, `dca`, `subscription`, `limit-order`, `timelock`, `self-extending`.
+Targets: `counter`, `vesting`, `dca`, `subscription`, `limit-order`, `liquidation-position`, `timelock`, `self-extending`.
 Resolvers: `flag-resolver`, `price-resolver`, `oracle-trigger`, `composite-resolver`, `rebalance-resolver`, `timelock-resolver`, `nft-floor-trigger`.
 
 ## Build and test
