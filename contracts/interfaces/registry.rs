@@ -108,7 +108,7 @@ pub trait Contract {
     fn accept_job_owner(env: soroban_sdk::Env, job_id: u64) -> Result<(), Error>;
     fn is_target_halted(env: soroban_sdk::Env, target: soroban_sdk::Address) -> bool;
     fn set_max_failures(env: soroban_sdk::Env, max_failures: u32);
-    fn set_min_interval(env: soroban_sdk::Env, min_interval: u64);
+    fn set_min_interval(env: soroban_sdk::Env, min_interval: u64) -> Result<(), Error>;
     fn set_protocol_fee(
         env: soroban_sdk::Env,
         protocol_fee_bps: u32,

@@ -76,6 +76,11 @@ pub const MAX_GRACE_PERIOD: u64 = 86_400;
 /// their stake back.
 pub const MAX_UNBONDING_EPOCH: u64 = 30 * 86_400;
 
+/// Largest `min_interval`, in seconds (30 days). Without a cap the admin
+/// could set a minimum no schedule meets (`u64::MAX`, say), so every new job
+/// and every interval change to an existing one would be refused.
+pub const MAX_MIN_INTERVAL: u64 = 30 * 86_400;
+
 /// 100% in basis points: a missed window's sample in `recent_miss_bps`.
 const MAX_BPS_SCALE: u64 = 10_000;
 
@@ -674,13 +679,17 @@ impl SoroCron {
         Ok(())
     }
 
-    /// Sets the minimum `interval` new jobs may schedule. `0` disables the check.
-    pub fn set_min_interval(env: Env, min_interval: u64) {
+    /// Sets the minimum `interval` new jobs may schedule, at most `MAX_MIN_INTERVAL`; `0` disables the check.
+    pub fn set_min_interval(env: Env, min_interval: u64) -> Result<(), Error> {
         let mut config = storage::load_config(&env);
         config.admin.require_auth();
+        if min_interval > MAX_MIN_INTERVAL {
+            return Err(Error::InvalidSetting);
+        }
         config.min_interval = min_interval;
         storage::set_config(&env, &config);
         events::MinIntervalSet { min_interval }.publish(&env);
+        Ok(())
     }
 
     /// Sets the maximum length of a job's `args` vector. `0` disables the check.
