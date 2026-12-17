@@ -26,6 +26,7 @@ const chapters = {
   "docs/cli.md": "cli.md",
   "docs/tutorials/dca.md": "tutorials/dca.md",
   "docs/tutorials/limit-order.md": "tutorials/limit-order.md",
+  "docs/tutorials/ttl-guardian.md": "tutorials/ttl-guardian.md",
   "contracts/examples/README.md": "examples.md",
   "docs/architecture.md": "architecture.md",
   "docs/adr/README.md": "adr/README.md",
