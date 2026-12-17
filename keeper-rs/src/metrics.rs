@@ -66,6 +66,17 @@ impl Metrics {
         self.update(name, Kind::Gauge, help, &[], |v| *v = value);
     }
 
+    /// A gauge with labels, one series per label set.
+    pub fn set_labeled(
+        &self,
+        name: &'static str,
+        help: &'static str,
+        pairs: &[(&str, &str)],
+        value: f64,
+    ) {
+        self.update(name, Kind::Gauge, help, pairs, |v| *v = value);
+    }
+
     pub fn record_success(&self, at_ms: u64) {
         *self.last_success_ms.lock().unwrap() = at_ms;
     }
