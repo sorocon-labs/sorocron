@@ -1,8 +1,8 @@
-//! Current example WASM against the real router from a frozen mainnet capture.
+//! Current example WASM against Soroswap and USDC from frozen mainnet captures.
 
 use kanatoko::{
     mainnet,
-    soroban_sdk::{testutils::Ledger as _, vec, Address, Vec},
+    soroban_sdk::{testutils::Ledger as _, token::TokenClient, vec, Address, Vec},
     AutoRunner, ScenarioFork,
 };
 
@@ -16,6 +16,12 @@ mod limit_order {
     #![allow(clippy::too_many_arguments)]
     use kanatoko::soroban_sdk;
     soroban_sdk::contractimport!(file = "wasm/sorocron_example_limit_order.wasm");
+}
+
+mod subscription {
+    #![allow(clippy::too_many_arguments)]
+    use kanatoko::soroban_sdk;
+    soroban_sdk::contractimport!(file = "wasm/sorocron_example_subscription.wasm");
 }
 
 const ROUTER: &str = "CAG5LRYQ5JVEUI5TEID72EYOVX44TTUJT5BQR2J6J77FH65PCCFAJDDH";
@@ -130,6 +136,59 @@ fn router_rejects_equal_deadline_and_accepts_the_next_second() {
             );
             assert_eq!(amounts.get_unchecked(0), TEN_USDC);
             assert!(amounts.get_unchecked(1) > 0);
+        })
+        .unwrap();
+}
+
+#[test]
+fn subscription_retries_the_same_period_after_usdc_allowance_renewal() {
+    runner("subscription")
+        .run(|fork| {
+            fork.mock_all_auths();
+            let subscriber = user(fork, "subscriber");
+            let merchant = user(fork, "merchant");
+            let usdc = fork.contract(USDC);
+            let token = TokenClient::new(fork.env(), &usdc);
+            let period = 5_u64;
+            let address = fork.deploy(
+                subscription::WASM,
+                (merchant.clone(), usdc, TEN_USDC, period),
+            );
+            let plan = subscription::Client::new(fork.env(), &address);
+            plan.subscribe(&subscriber);
+            let subscriber_start = token.balance(&subscriber);
+            let merchant_start = token.balance(&merchant);
+
+            // The SAC honors the allowance through the expiration ledger, inclusive.
+            let ledger = fork.env().ledger();
+            let expiry = ledger.sequence();
+            token.approve(&subscriber, &address, &(2 * TEN_USDC), &expiry);
+            assert_eq!(plan.charge(&subscriber), 1);
+            assert_eq!(token.allowance(&subscriber, &address), TEN_USDC);
+
+            // A second payment is due, but the unspent allowance has expired.
+            ledger.set_timestamp(ledger.timestamp() + period);
+            ledger.set_sequence_number(expiry + 1);
+            assert_eq!(token.allowance(&subscriber, &address), 0);
+            assert!(!plan.is_billable(&subscriber));
+            assert_eq!(
+                plan.try_charge(&subscriber),
+                Err(Ok(subscription::Error::InsufficientAllowance))
+            );
+            assert_eq!(token.balance(&subscriber), subscriber_start - TEN_USDC);
+            assert_eq!(token.balance(&merchant), merchant_start + TEN_USDC);
+
+            // Renewal lets the keeper retry immediately, once.
+            token.approve(&subscriber, &address, &TEN_USDC, &(expiry + 10));
+            assert!(plan.is_billable(&subscriber));
+            assert_eq!(plan.charge(&subscriber), 2);
+            assert_eq!(
+                plan.try_charge(&subscriber),
+                Err(Ok(subscription::Error::AlreadyCharged))
+            );
+            assert_eq!(token.allowance(&subscriber, &address), 0);
+            assert_eq!(token.balance(&subscriber), subscriber_start - 2 * TEN_USDC);
+            assert_eq!(token.balance(&merchant), merchant_start + 2 * TEN_USDC);
         })
         .unwrap();
 }
