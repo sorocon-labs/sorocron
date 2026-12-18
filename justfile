@@ -8,6 +8,10 @@
 default:
     @just --list
 
+# Install the opt-in pre-commit hook (format, spell check, contract snapshots).
+hooks:
+    git config core.hooksPath .githooks
+
 # Run the contract unit & integration tests.
 test:
     cargo test
