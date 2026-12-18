@@ -140,6 +140,7 @@ They implement this table, which is what to alert on at least:
 |---|---|---|
 | Keeper stalled | `time() - sorocron_keeper_last_tick_timestamp_seconds > 60` | RPC down, crashed, out of XLM |
 | Sends failing | failed share of `sorocron_keeper_jobs_total` above 20% for 15 minutes | Fee bids too low, competition, RPC trouble |
+| Due jobs not executed | due jobs with no `executed` outcome for 30 minutes | Profit threshold, fee cap or keeper allowlist suppressing runs |
 | Low balance | `min(sorocron_keeper_balance_stroops) / 1e7 < 5` | Runs will start failing |
 | Fee bid maxed | `sorocron_keeper_inclusion_fee_stroops >= sorocron_keeper_max_inclusion_fee_stroops` | Congestion beyond your ceiling |
 | Upgrade announced | `sorocron_keeper_upgrade_available_at_seconds > 0` | New registry code is coming; unbond before it applies if you disagree |
