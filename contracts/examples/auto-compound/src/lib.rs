@@ -122,7 +122,11 @@ mod test {
         // not run again: `after` still blocks compound.
         h.advance(60);
         let _ = h.cron.try_execute(&h.keeper, &compound);
-        assert_eq!(vault.compound_count(), 1, "compound ran twice for one harvest");
+        assert_eq!(
+            vault.compound_count(),
+            1,
+            "compound ran twice for one harvest"
+        );
 
         // Round 2: another harvest unlocks exactly one more compound.
         h.run(harvest);

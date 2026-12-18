@@ -1,10 +1,13 @@
+example_auto_compound 1858
 example_composite_resolver 3155
 example_counter 663
 example_dca 7248
 example_flag_resolver 834
 example_limit_order 6438
+example_liquidation_position 9714
 example_nft_floor_trigger 4221
 example_oracle_trigger 4691
+example_payroll 3997
 example_price_resolver 5674
 example_rebalance_resolver 4949
 example_self_extending 2067

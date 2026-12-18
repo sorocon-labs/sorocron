@@ -192,10 +192,9 @@ impl LiquidationPosition {
         if position.liquidated {
             return Err(Error::AlreadyLiquidated);
         }
-        let cp = fresh_price(&env, &config, &config.collateral_asset)
-            .ok_or(Error::OracleUnavailable)?;
-        let dp = fresh_price(&env, &config, &config.debt_asset)
-            .ok_or(Error::OracleUnavailable)?;
+        let cp =
+            fresh_price(&env, &config, &config.collateral_asset).ok_or(Error::OracleUnavailable)?;
+        let dp = fresh_price(&env, &config, &config.debt_asset).ok_or(Error::OracleUnavailable)?;
         if !liquidatable_by(&position, &config, cp, dp) {
             return Err(Error::NotLiquidatable);
         }
@@ -272,7 +271,12 @@ mod test {
     const MAX_AGE: u64 = 600;
     const THRESHOLD_BPS: u32 = 8000;
 
-    fn setup(h: &Harness) -> (MockOracleClient<'static>, LiquidationPositionClient<'static>) {
+    fn setup(
+        h: &Harness,
+    ) -> (
+        MockOracleClient<'static>,
+        LiquidationPositionClient<'static>,
+    ) {
         let oracle = MockOracleClient::new(&h.env, &h.env.register(MockOracle, ()));
         let position = LiquidationPositionClient::new(
             &h.env,
