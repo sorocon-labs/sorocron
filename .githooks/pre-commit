@@ -1,0 +1,41 @@
+#!/bin/sh
+# Opt-in pre-commit hook: formatting, spelling and contract snapshots.
+# Install it with `just hooks` (sets core.hooksPath to .githooks).
+set -u
+
+root="$(git rev-parse --show-toplevel)" || exit 1
+cd "$root" || exit 1
+
+if ! cargo fmt --all --check; then
+  echo "pre-commit: contracts workspace is not formatted; commit blocked." >&2
+  echo "pre-commit: run 'cargo fmt --all' and stage the result." >&2
+  exit 1
+fi
+
+if ! cargo fmt --manifest-path keeper-rs/Cargo.toml --check; then
+  echo "pre-commit: keeper-rs is not formatted; commit blocked." >&2
+  echo "pre-commit: run 'cargo fmt --all' in keeper-rs (or 'cargo fmt --manifest-path keeper-rs/Cargo.toml') and stage the result." >&2
+  exit 1
+fi
+
+if command -v typos >/dev/null 2>&1; then
+  if ! typos; then
+    echo "pre-commit: spelling errors found; commit blocked." >&2
+    echo "pre-commit: run 'typos -w' to fix them and stage the result." >&2
+    exit 1
+  fi
+else
+  echo "pre-commit: typos not installed; skipping spell check (CI still runs it)."
+fi
+
+# The snapshot check needs built WASM and is slow, so only run it when a
+# contract file is staged.
+if [ -n "$(git diff --cached --name-only -- contracts/)" ]; then
+  if ! bash scripts/contract-snapshots.sh --check; then
+    echo "pre-commit: contract interfaces differ from their snapshots; commit blocked." >&2
+    echo "pre-commit: run 'stellar contract build && scripts/contract-snapshots.sh' and stage the result." >&2
+    exit 1
+  fi
+fi
+
+exit 0

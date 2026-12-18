@@ -110,6 +110,23 @@ The recipes call `cargo`, `npm`, `node`, `bash` and `mdbook` directly, so
 they work the same on Linux, macOS and Git Bash on Windows. Run `just check`
 before opening a pull request.
 
+### Pre-commit hook (optional)
+
+`just hooks` installs an opt-in Git pre-commit hook by setting
+`core.hooksPath` to `.githooks`. Before each commit it runs:
+
+- `cargo fmt --all --check` for the contracts workspace and
+  `cargo fmt --manifest-path keeper-rs/Cargo.toml --check` for the Rust keeper;
+- `typos` if it is installed (skipped with a note otherwise), using
+  `_typos.toml`;
+- `scripts/contract-snapshots.sh --check` only when a file under `contracts/`
+  is staged, since it needs built WASM and is slow.
+
+The hook blocks the commit when formatting or spelling is wrong. Run
+`cargo fmt --all` (and `cargo fmt --manifest-path keeper-rs/Cargo.toml` for the
+Rust keeper) or `typos -w` to fix it, then stage the changes. Undo the setup
+with `git config --unset core.hooksPath`.
+
 End-to-end check on a local network (what CI runs, no testnet funds needed):
 
 ```sh
