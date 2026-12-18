@@ -4,10 +4,11 @@
 #[soroban_sdk::contractargs(name = "Args")]
 #[soroban_sdk::contractclient(name = "Client")]
 pub trait Contract {
-    fn compound(env: soroban_sdk::Env) -> i128;
-    fn compound_count(env: soroban_sdk::Env) -> u32;
     fn harvest(env: soroban_sdk::Env) -> i128;
-    fn harvest_count(env: soroban_sdk::Env) -> u32;
-    fn principal(env: soroban_sdk::Env) -> i128;
     fn rewards(env: soroban_sdk::Env) -> i128;
+    fn compound(env: soroban_sdk::Env) -> i128;
+    fn principal(env: soroban_sdk::Env) -> i128;
+    fn harvest_count(env: soroban_sdk::Env) -> u32;
+    fn compound_count(env: soroban_sdk::Env) -> u32;
 }
+

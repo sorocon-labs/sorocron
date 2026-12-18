@@ -18,8 +18,8 @@
 //! ```
 
 use soroban_sdk::{
-    contract, contracterror, contractimpl, contracttype, symbol_short,
-    token::TokenClient, Address, Env, Symbol, Vec,
+    contract, contracterror, contractimpl, contracttype, symbol_short, token::TokenClient, Address,
+    Env, Symbol, Vec,
 };
 
 /// Upper bound on recipient count. Keeps `pay()` within one transaction's
@@ -185,8 +185,14 @@ mod test {
 
         payroll.set_recipients(&vec![
             &h.env,
-            Recipient { address: alice.clone(), amount: ONE_TOKEN },
-            Recipient { address: bob.clone(), amount: 2 * ONE_TOKEN },
+            Recipient {
+                address: alice.clone(),
+                amount: ONE_TOKEN,
+            },
+            Recipient {
+                address: bob.clone(),
+                amount: 2 * ONE_TOKEN,
+            },
         ]);
         h.sac.mint(&payroll.address, &(10 * ONE_TOKEN));
 
@@ -212,8 +218,14 @@ mod test {
 
         payroll.set_recipients(&vec![
             &h.env,
-            Recipient { address: alice.clone(), amount: ONE_TOKEN },
-            Recipient { address: bob.clone(), amount: 2 * ONE_TOKEN },
+            Recipient {
+                address: alice.clone(),
+                amount: ONE_TOKEN,
+            },
+            Recipient {
+                address: bob.clone(),
+                amount: 2 * ONE_TOKEN,
+            },
         ]);
         // Fund for only one of the two recipients
         h.sac.mint(&payroll.address, &ONE_TOKEN);
@@ -235,8 +247,14 @@ mod test {
 
         payroll.set_recipients(&vec![
             &h.env,
-            Recipient { address: alice.clone(), amount: ONE_TOKEN },
-            Recipient { address: bob.clone(), amount: ONE_TOKEN },
+            Recipient {
+                address: alice.clone(),
+                amount: ONE_TOKEN,
+            },
+            Recipient {
+                address: bob.clone(),
+                amount: ONE_TOKEN,
+            },
         ]);
         h.sac.mint(&payroll.address, &(10 * ONE_TOKEN));
         payroll.pay();
@@ -244,8 +262,14 @@ mod test {
         // Change recipients: drop bob, add carol
         payroll.set_recipients(&vec![
             &h.env,
-            Recipient { address: alice.clone(), amount: ONE_TOKEN },
-            Recipient { address: carol.clone(), amount: 3 * ONE_TOKEN },
+            Recipient {
+                address: alice.clone(),
+                amount: ONE_TOKEN,
+            },
+            Recipient {
+                address: carol.clone(),
+                amount: 3 * ONE_TOKEN,
+            },
         ]);
 
         h.advance(PERIOD);
