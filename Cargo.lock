@@ -2000,6 +2000,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sorocron-example-auto-compound"
+version = "0.3.0"
+dependencies = [
+ "soroban-sdk",
+ "sorocron-testkit",
+]
+
+[[package]]
 name = "sorocron-example-composite-resolver"
 version = "0.3.0"
 dependencies = [
@@ -2012,6 +2020,7 @@ name = "sorocron-example-counter"
 version = "0.3.0"
 dependencies = [
  "soroban-sdk",
+ "sorocron-testkit",
 ]
 
 [[package]]
@@ -2050,6 +2059,14 @@ name = "sorocron-example-oracle-trigger"
 version = "0.3.0"
 dependencies = [
  "soroban-sdk",
+]
+
+[[package]]
+name = "sorocron-example-payroll"
+version = "0.3.0"
+dependencies = [
+ "soroban-sdk",
+ "sorocron-testkit",
 ]
 
 [[package]]
