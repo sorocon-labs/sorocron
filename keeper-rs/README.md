@@ -17,9 +17,12 @@ cargo run --release -- --dry-run --once # simulate only, never send
 | `STELLAR_SECRET_KEY` | required, except for `--dry-run` |
 | `STELLAR_NETWORK` | `testnet` (`mainnet`, `local`) |
 | `STELLAR_RPC_URL` | public testnet RPC; required on mainnet |
+| `STELLAR_RPC_URLS` | off; several endpoints, most preferred first, to fail over between (replaces `STELLAR_RPC_URL`) |
 | `SOROCRON_CONTRACT_ID` | from `deployments/<network>.json` |
 | `POLL_INTERVAL_MS` | `10000` |
-| `INCLUSION_FEE` | `1000` stroops on top of the simulated resource fee |
+| `FEE_PERCENTILE` | `p70`: the share of recent Soroban inclusion fees to bid |
+| `MAX_INCLUSION_FEE` | `100000` stroops: the highest inclusion fee it bids |
+| `INCLUSION_FEE` | off; set it to always bid this many stroops instead |
 | `BATCH_SIZE` | `10` jobs per `execute_batch` (at most 20) |
 | `MIN_PROFIT_STROOPS` | `0`: skip batches whose XLM fees don't cover the network cost by this much |
 | `METRICS_PORT` | off; set it to serve `/metrics` and `/healthz` |
@@ -31,6 +34,24 @@ Before signing, it checks the transaction authorizes nothing but
 authorization is refused. A batch that fails because of one job is retried
 job by job, and that job sits out 30 ticks. A batch that costs more than it earns is
 split in halves, so one expensive job doesn't hold back cheap ones.
+
+The inclusion fee, on top of the simulated resource fee, follows the
+network: each tick the keeper reads recent Soroban inclusion fees with
+`getFeeStats` and bids their `FEE_PERCENTILE`. A send that fails for its fee
+or times out raises the bid one step for the next batch (p90, p95, p99, then
+the highest fee seen) and a successful send drops it back, never above
+`MAX_INCLUSION_FEE`. When `getFeeStats` fails it bids from the last stats it
+had, or 100 stroops (the network minimum) before it has any.
+
+With several `STELLAR_RPC_URLS`, the keeper asks each for its latest ledger
+at the start of every tick (at most 5 seconds each, all at once) and uses
+the first, in your order, that answered, hasn't failed 3 ticks in a row and
+is no more than 10 ledgers behind the furthest-ahead one. It moves off a
+failing or lagging endpoint, logging `switching RPC endpoint from ... to
+...`, and back once the preferred one has answered 5 probes in a row.
+`/metrics` shows each endpoint by host only, since URLs often carry an API
+key: `sorocron_keeper_rpc_up`, `sorocron_keeper_rpc_active` and
+`sorocron_keeper_rpc_latest_ledger`, with an `endpoint` label.
 
 Each tick it reads `job_count`, checks `is_due` for every job, and runs the
 due jobs in `execute_batch` transactions of up to `BATCH_SIZE`. Each batch is
@@ -72,9 +93,9 @@ or Kubernetes' `terminationGracePeriodSeconds`.
 | Finding due jobs | Index kept from registry events | `is_due` for every job each tick |
 | `execute_batch` with simulation and profit check | Yes | Yes |
 | Prometheus `/metrics` and `/healthz` | Yes | Yes, core metrics with the same names |
-| Inclusion fee | Bids from recent network fees, escalates on failure | Fixed `INCLUSION_FEE` |
+| Inclusion fee | Bids from recent network fees, escalates on failure | Same, or a fixed `INCLUSION_FEE` |
 | Channel accounts for parallel sends | Yes | No |
-| Several RPC endpoints with failover | Yes | No |
+| Several RPC endpoints with failover | Yes | Yes |
 | Webhook alerts | Yes | No |
 | Restoring archived state | Yes, up to `MAX_RESTORE_FEE_STROOPS` | No |
 | Stake top-ups | Yes | No |

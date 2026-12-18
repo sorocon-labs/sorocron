@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { scValToNative } from "@stellar/stellar-sdk";
-import { SoroCron, schedule, type Job } from "@sorocron/sdk";
+import { Keypair, nativeToScVal, scValToNative } from "@stellar/stellar-sdk";
+import { SoroCron, schedule, type Job, type JobUpdate } from "@sorocron/sdk";
 import { program } from "./cli.js";
 import { details, table } from "./format.js";
+import { describeChanges, jobUpdate, parseUpdateOptions } from "./jobUpdate.js";
 import { loadJobsForList } from "./listJobs.js";
 import { JOB_STATUSES, parseArgSpec, parseDaily, parseDuration, parseStatus, parseTime, parseWeekly } from "./parse.js";
 
@@ -157,5 +158,147 @@ describe("jobs list --owner (#206)", () => {
       if (prevReg === undefined) delete process.env.SOROCRON_REGISTRY_ID;
       else process.env.SOROCRON_REGISTRY_ID = prevReg;
     }
+  });
+});
+
+describe("jobs update (#207)", () => {
+  const RESOLVER = "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBV6Y";
+  const KEEPER_A = Keypair.random().publicKey();
+  const KEEPER_B = Keypair.random().publicKey();
+
+  it("maps each option to its JobUpdate field", () => {
+    const cases: [Parameters<typeof parseUpdateOptions>[0], Partial<JobUpdate>][] = [
+      [{ fee: "0.5" }, { fee_per_run: 5_000_000n }],
+      [{ maxFee: "1" }, { max_fee_per_run: 10_000_000n }],
+      [{ every: "30m" }, { interval: 1_800n, schedule: schedule.interval() }],
+      [{ runs: "48" }, { max_runs: 48 }],
+      [{ end: "1700000000" }, { end_at: 1_700_000_000n }],
+      [{ end: "2023-11-14T22:13:20Z" }, { end_at: 1_700_000_000n }],
+      [{ resolver: RESOLVER }, { resolver: RESOLVER }],
+      [{ after: "3" }, { after: 3n }],
+      [{ keepers: `${KEEPER_A}, ${KEEPER_B}` }, { keepers: [KEEPER_A, KEEPER_B] }],
+      [{}, {}],
+    ];
+    for (const [options, fields] of cases) expect(parseUpdateOptions(options)).toEqual(fields);
+  });
+
+  it("clears optional settings and limits", () => {
+    expect(parseUpdateOptions({ maxFee: "0", runs: "0", end: "never", resolver: "none", after: "none", keepers: "any" })).toEqual({
+      max_fee_per_run: 0n,
+      max_runs: 0,
+      end_at: 0n,
+      resolver: null,
+      after: null,
+      keepers: null,
+    });
+  });
+
+  it("rejects malformed values", () => {
+    expect(() => parseUpdateOptions({ runs: "-1" })).toThrow(/--runs must be a whole number/);
+    expect(() => parseUpdateOptions({ runs: "4294967296" })).toThrow(/--runs must be at most/);
+    expect(() => parseUpdateOptions({ after: "seven" })).toThrow(/--after must be a whole number/);
+    expect(() => parseUpdateOptions({ keepers: " , " })).toThrow(/--keepers needs at least one address/);
+    expect(() => parseUpdateOptions({ every: "soon" })).toThrow(/duration/);
+    expect(() => parseUpdateOptions({ end: "tomorrow" })).toThrow(/date/);
+  });
+
+  // Stored arguments keep their types; a decoded copy would not (u32 vs u64).
+  const storedArgs = [nativeToScVal(1, { type: "u32" }), nativeToScVal(2n, { type: "u64" })];
+  const existing: Job = {
+    ...makeJob(7n, KEEPER_A),
+    function: "harvest",
+    args: [1, 2n],
+    max_fee_per_run: 2_000_000n,
+    end_at: 1_900_000_000n,
+    resolver: RESOLVER,
+    keepers: [KEEPER_A],
+    after: 3n,
+  };
+
+  it("keeps every setting the options leave out, and the stored arguments", () => {
+    expect(jobUpdate(existing, storedArgs, { fee_per_run: 5_000_000n })).toEqual({
+      function: "harvest",
+      args: storedArgs,
+      interval: 3_600n,
+      schedule: schedule.interval(),
+      fee_per_run: 5_000_000n,
+      max_fee_per_run: 2_000_000n,
+      max_runs: 10,
+      end_at: 1_900_000_000n,
+      resolver: RESOLVER,
+      keepers: [KEEPER_A],
+      after: 3n,
+    });
+    expect(jobUpdate(existing, storedArgs, {}).args[1]).toBe(storedArgs[1]);
+  });
+
+  it("sends a calendar job's interval as 0 unless --every switches it to an interval", () => {
+    const daily: Job = { ...existing, schedule: schedule.daily(12, 0), interval: 86_400n };
+    const kept = jobUpdate(daily, storedArgs, parseUpdateOptions({ runs: "5" }));
+    expect(kept.schedule).toEqual(schedule.daily(12, 0));
+    expect(kept.interval).toBe(0n);
+
+    const switched = jobUpdate(daily, storedArgs, parseUpdateOptions({ every: "1h" }));
+    expect(switched.schedule).toEqual(schedule.interval());
+    expect(switched.interval).toBe(3_600n);
+  });
+
+  it("names the changed settings", () => {
+    expect(describeChanges(parseUpdateOptions({ fee: "1", every: "1h", keepers: "any" }))).toBe("fee, interval, keepers");
+  });
+
+  /** Runs the CLI with a mocked registry and a throwaway key. */
+  async function runCli(argv: string[], registry: Record<string, unknown>) {
+    const connectSpy = vi.spyOn(SoroCron, "connect").mockResolvedValue(registry as never);
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const saved = { key: process.env.STELLAR_SECRET_KEY, network: process.env.STELLAR_NETWORK };
+    process.env.STELLAR_SECRET_KEY = Keypair.random().secret();
+    process.env.STELLAR_NETWORK = "testnet";
+    try {
+      await program.parseAsync(["node", "sorocron", ...argv]);
+      return logSpy.mock.calls.map((c) => c.join(" ")).join("\n");
+    } finally {
+      connectSpy.mockRestore();
+      logSpy.mockRestore();
+      if (saved.key === undefined) delete process.env.STELLAR_SECRET_KEY;
+      else process.env.STELLAR_SECRET_KEY = saved.key;
+      if (saved.network === undefined) delete process.env.STELLAR_NETWORK;
+      else process.env.STELLAR_NETWORK = saved.network;
+    }
+  }
+
+  it("sends the job's own settings with only the given fields changed", async () => {
+    const getJob = vi.fn(async () => existing);
+    const getJobArgs = vi.fn(async () => storedArgs);
+    const updateJob = vi.fn(async () => ({ hash: "abc", result: undefined }));
+    const output = await runCli(["jobs", "update", "7", "--fee", "0.5", "--keepers", "any", "--after", "none"], {
+      getJob,
+      getJobArgs,
+      updateJob,
+    });
+
+    expect(getJob).toHaveBeenCalledWith(7n);
+    expect(getJobArgs).toHaveBeenCalledWith(7n);
+    expect(updateJob).toHaveBeenCalledTimes(1);
+    expect(updateJob).toHaveBeenCalledWith(7n, {
+      ...jobUpdate(existing, storedArgs, {}),
+      fee_per_run: 5_000_000n,
+      keepers: null,
+      after: null,
+    });
+    expect(output).toContain("Updated job #7: fee, dependency, keepers.");
+  });
+
+  it("refuses an update with no options, and a job that doesn't exist", async () => {
+    const updateJob = vi.fn();
+    await expect(runCli(["jobs", "update", "7"], { updateJob })).rejects.toThrow(/Nothing to update/);
+    await expect(
+      runCli(["jobs", "update", "9", "--fee", "1"], {
+        getJob: async () => undefined,
+        getJobArgs: async () => undefined,
+        updateJob,
+      }),
+    ).rejects.toThrow(/Job 9 doesn't exist/);
+    expect(updateJob).not.toHaveBeenCalled();
   });
 });

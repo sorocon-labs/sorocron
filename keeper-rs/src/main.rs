@@ -12,8 +12,13 @@
 //! and, for jobs paid in XLM, the fees cover the network cost. With
 //! `METRICS_PORT` set it serves Prometheus metrics on `/metrics` and a
 //! liveness probe on `/healthz`, with the TypeScript keeper's metric names.
+//! The inclusion fee bid follows recent network fees (`fees`), and with
+//! several `STELLAR_RPC_URLS` the keeper fails over between them
+//! (`endpoints`).
 
 mod config;
+mod endpoints;
+mod fees;
 mod metrics;
 mod registry;
 mod tx;
@@ -23,8 +28,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use config::{Config, LogFormat};
+use endpoints::{endpoint_label, Endpoints};
+use fees::{is_fee_related, FeeStrategy};
 use metrics::Metrics;
 use registry::{batches, halves, BatchOutcome, Registry};
+use stellar_rpc_client::Client;
 
 #[derive(Clone, Copy, Debug)]
 struct Logger {
@@ -148,6 +156,7 @@ async fn tick(
     registry: &Registry,
     batch_size: usize,
     fee_is_native: bool,
+    fees: &mut FeeStrategy,
     quarantine: &mut Quarantine,
     logger: Logger,
 ) -> Result<TickSummary, tx::Error> {
@@ -171,7 +180,10 @@ async fn tick(
     while let Some(batch) = queue.pop_front() {
         let label = format!("jobs {}", join(&batch));
         let size = batch.len() as u64;
-        match registry.execute_batch(&batch, fee_is_native).await {
+        match registry
+            .execute_batch(&batch, fee_is_native, fees.current())
+            .await
+        {
             // Find the job: retry the batch's jobs one by one.
             Ok(BatchOutcome::JobProblem(_)) if batch.len() > 1 => {
                 queue.extend(batch.iter().map(|id| vec![*id]));
@@ -185,6 +197,7 @@ async fn tick(
                 logger.warn(format!("job {}: set aside ({reason})", batch[0]));
             }
             Ok(BatchOutcome::Executed { ran, earned, hash }) => {
+                fees.reset();
                 summary.batches += 1;
                 summary.executed += ran.len() as u64;
                 summary.skipped += size - ran.len() as u64;
@@ -214,10 +227,23 @@ async fn tick(
                     "{label}: unprofitable (earns {earned}, costs ~{cost} stroops)"
                 ));
             }
-            // Another keeper may have run them first; that's expected.
+            // Another keeper may have run them first; that's expected. A
+            // low bid or a timeout raises the bid for the next batch.
+            Ok(BatchOutcome::SendFailed(err)) => {
+                let bid = fees.current();
+                if is_fee_related(&err) {
+                    fees.escalate();
+                }
+                summary.failed += size;
+                let raised = match fees.current() {
+                    next if next > bid => format!("; bidding {next} stroops next"),
+                    _ => String::new(),
+                };
+                logger.warn(format!("{label}: send failed ({err}){raised}"));
+            }
             Err(err) => {
                 summary.failed += size;
-                logger.warn(format!("{label}: send failed ({err})"));
+                logger.warn(format!("{label}: failed ({err})"));
             }
         }
     }
@@ -228,7 +254,7 @@ fn join(ids: &[u64]) -> String {
     ids.iter().map(u64::to_string).collect::<Vec<_>>().join(",")
 }
 
-fn record(metrics: &Metrics, s: &TickSummary, duration: Duration, inclusion_fee: u32) {
+fn record(metrics: &Metrics, s: &TickSummary, duration: Duration) {
     metrics.inc(
         "sorocron_keeper_ticks_total",
         "Completed polling passes",
@@ -281,11 +307,53 @@ fn record(metrics: &Metrics, s: &TickSummary, duration: Duration, inclusion_fee:
         &[],
         s.earned as f64,
     );
+}
+
+/// The bid the next tick starts with and its ceiling, which the
+/// `SoroCronKeeperFeeBidMaxed` alert compares.
+fn record_fees(metrics: &Metrics, fees: &FeeStrategy, max_inclusion_fee: u32) {
     metrics.set(
         "sorocron_keeper_inclusion_fee_stroops",
         "Current inclusion fee bid",
-        inclusion_fee as f64,
+        fees.current() as f64,
     );
+    metrics.set(
+        "sorocron_keeper_max_inclusion_fee_stroops",
+        "Highest inclusion fee the keeper will bid (MAX_INCLUSION_FEE)",
+        max_inclusion_fee as f64,
+    );
+}
+
+/// Each endpoint's state, labelled by host only (URLs can carry API keys).
+fn record_endpoints(metrics: &Metrics, endpoints: &Endpoints) {
+    for (index, e) in endpoints.all().iter().enumerate() {
+        let label = endpoint_label(&e.url);
+        let labels = [("endpoint", label.as_str())];
+        metrics.set_labeled(
+            "sorocron_keeper_rpc_up",
+            "Whether each RPC endpoint answered its last probe",
+            &labels,
+            if e.up { 1.0 } else { 0.0 },
+        );
+        metrics.set_labeled(
+            "sorocron_keeper_rpc_active",
+            "1 for the RPC endpoint in use, 0 for the others",
+            &labels,
+            if index == endpoints.active() {
+                1.0
+            } else {
+                0.0
+            },
+        );
+        if let Some(ledger) = e.ledger {
+            metrics.set_labeled(
+                "sorocron_keeper_rpc_latest_ledger",
+                "Latest ledger each RPC endpoint reported",
+                &labels,
+                ledger as f64,
+            );
+        }
+    }
 }
 
 /// The signals that stop the keeper: Ctrl+C everywhere, and on Unix also
@@ -352,20 +420,39 @@ async fn main() {
         config.network.clone(),
         config.dry_run,
     );
-    let (batch_size, metrics_port, inclusion_fee, log_format) = (
-        config.batch_size,
-        config.metrics_port,
+    let (batch_size, metrics_port, log_format) =
+        (config.batch_size, config.metrics_port, config.log_format);
+    let (fixed_fee, fee_percentile, max_inclusion_fee) = (
         config.inclusion_fee,
-        config.log_format,
+        config.fee_percentile,
+        config.max_inclusion_fee,
     );
+    let new_fees = || FeeStrategy::new(fee_percentile, max_inclusion_fee, fixed_fee);
     let logger = Logger::new(log_format);
-    let registry = match Registry::new(config) {
-        Ok(r) => r,
+
+    let Some(mut endpoints) = Endpoints::new(&config.rpc_urls, endpoints::Options::default())
+    else {
+        eprintln!("Set STELLAR_RPC_URL (or STELLAR_RPC_URLS)");
+        std::process::exit(1);
+    };
+    let clients: Vec<Client> = match endpoints
+        .all()
+        .iter()
+        .map(|e| Client::new(&e.url).map_err(|err| err.to_string()))
+        .collect::<Result<_, _>>()
+    {
+        Ok(clients) => clients,
         Err(e) => {
             eprintln!("{e}");
             std::process::exit(1);
         }
     };
+    let failover = clients.len() > 1;
+    if failover {
+        endpoints::probe(&mut endpoints, &clients, endpoints::PROBE_TIMEOUT).await;
+        endpoints.choose();
+    }
+    let mut registry = Registry::new(config, clients[endpoints.active()].clone());
 
     let metrics = Arc::new(Metrics::default());
     if metrics_port != 0 {
@@ -389,8 +476,17 @@ async fn main() {
         }
     };
     logger.info(format!(
-        "keeper {} on {network}, batches of {batch_size}{}{}",
+        "keeper {} on {network}, batches of {batch_size}{}{}{}",
         registry.keeper_address(),
+        if failover {
+            format!(
+                " through {} ({} RPC endpoints)",
+                endpoint_label(endpoints.active_url()),
+                clients.len()
+            )
+        } else {
+            String::new()
+        },
         if metrics_port != 0 {
             format!(", metrics on :{metrics_port}")
         } else {
@@ -411,19 +507,48 @@ async fn main() {
         }
     };
     let mut quarantine = Quarantine::default();
+    let mut fees = new_fees();
+    // The endpoint `registry` talks to; probes may choose another.
+    let mut connected = endpoints.active();
     loop {
+        if failover {
+            endpoints::probe(&mut endpoints, &clients, endpoints::PROBE_TIMEOUT).await;
+            endpoints.choose();
+            if endpoints.active() != connected {
+                logger.warn(format!(
+                    "switching RPC endpoint from {} to {}",
+                    endpoint_label(&endpoints.all()[connected].url),
+                    endpoint_label(endpoints.active_url())
+                ));
+                connected = endpoints.active();
+                registry.use_rpc(clients[connected].clone());
+                // Bid from the new endpoint's view of the network.
+                fees = new_fees();
+            }
+            record_endpoints(&metrics, &endpoints);
+        }
+        if !fees.is_fixed() {
+            // Keep bidding from the last stats when this call fails.
+            if let Ok(stats) = registry.fee_stats().await {
+                fees.update(stats);
+            }
+        }
+        record_fees(&metrics, &fees, max_inclusion_fee);
+
         let started = Instant::now();
         match tick(
             &registry,
             batch_size,
             fee_is_native,
+            &mut fees,
             &mut quarantine,
             logger,
         )
         .await
         {
             Ok(s) => {
-                record(&metrics, &s, started.elapsed(), inclusion_fee);
+                endpoints.record_success(connected);
+                record(&metrics, &s, started.elapsed());
                 metrics.record_success(metrics::now_ms());
                 logger.info(format!(
                     "tick: {} jobs, {} due, {} executed, {} skipped, {} unprofitable, {} failed in {:.1}s",
@@ -437,6 +562,7 @@ async fn main() {
                 ));
             }
             Err(e) => {
+                endpoints.record_failure(connected);
                 metrics.inc(
                     "sorocron_keeper_tick_errors_total",
                     "Ticks that threw before finishing",
@@ -444,6 +570,9 @@ async fn main() {
                     1.0,
                 );
                 logger.error(format!("tick failed: {e}"));
+                if failover && !endpoints.any_healthy() {
+                    logger.error("every RPC endpoint is failing");
+                }
             }
         }
         if once {
@@ -462,6 +591,67 @@ async fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exports_the_fee_bid_and_its_ceiling() {
+        let metrics = Metrics::default();
+        let mut fees = FeeStrategy::new("p70", 1_500, None);
+        fees.update(
+            serde_json::from_value(serde_json::json!({
+                "max": "9000", "min": "100", "mode": "100",
+                "p10": "100", "p20": "100", "p30": "100", "p40": "100", "p50": "100",
+                "p60": "100", "p70": "700", "p80": "800", "p90": "900", "p95": "950",
+                "p99": "990", "transactionCount": "10", "ledgerCount": "50",
+            }))
+            .unwrap(),
+        );
+        record_fees(&metrics, &fees, 1_500);
+        let text = metrics.render();
+        assert!(
+            text.contains("sorocron_keeper_inclusion_fee_stroops 700\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("sorocron_keeper_max_inclusion_fee_stroops 1500\n"),
+            "{text}"
+        );
+
+        // Stepped up to the highest fee seen, the bid meets its ceiling,
+        // which is what the SoroCronKeeperFeeBidMaxed alert looks for.
+        for _ in 0..4 {
+            fees.escalate();
+        }
+        record_fees(&metrics, &fees, 1_500);
+        assert!(metrics
+            .render()
+            .contains("sorocron_keeper_inclusion_fee_stroops 1500\n"));
+    }
+
+    #[test]
+    fn exports_each_endpoint_by_host() {
+        let urls = vec![
+            "https://a.example/rpc/SECRET".to_string(),
+            "https://b.example/rpc".to_string(),
+        ];
+        let mut endpoints = Endpoints::new(&urls, endpoints::Options::default()).unwrap();
+        endpoints.record_probe(0, None, None);
+        endpoints.record_probe(1, Some(42), Some(Duration::from_millis(30)));
+        endpoints.choose();
+        let metrics = Metrics::default();
+        record_endpoints(&metrics, &endpoints);
+        let text = metrics.render();
+        for line in [
+            "sorocron_keeper_rpc_up{endpoint=\"a.example\"} 0",
+            "sorocron_keeper_rpc_up{endpoint=\"b.example\"} 1",
+            "sorocron_keeper_rpc_active{endpoint=\"a.example\"} 0",
+            "sorocron_keeper_rpc_active{endpoint=\"b.example\"} 1",
+            "sorocron_keeper_rpc_latest_ledger{endpoint=\"b.example\"} 42",
+        ] {
+            assert!(text.contains(line), "{line} missing from\n{text}");
+        }
+        assert!(!text.contains("SECRET"));
+        assert!(!text.contains("rpc_latest_ledger{endpoint=\"a.example\"}"));
+    }
 
     #[test]
     fn formats_iso8601_utc_timestamps() {

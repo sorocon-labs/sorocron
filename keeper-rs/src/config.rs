@@ -6,6 +6,8 @@ use std::{env, fs, path::PathBuf, time::Duration};
 use ed25519_dalek::SigningKey;
 use stellar_strkey::{ed25519, Contract, Strkey};
 
+use crate::fees::{self, MIN_FEE};
+
 pub const TESTNET_PASSPHRASE: &str = "Test SDF Network ; September 2015";
 pub const MAINNET_PASSPHRASE: &str = "Public Global Stellar Network ; September 2015";
 pub const LOCAL_PASSPHRASE: &str = "Standalone Network ; February 2017";
@@ -19,14 +21,21 @@ pub enum LogFormat {
 #[derive(Debug, Clone)]
 pub struct Config {
     pub network: String,
-    pub rpc_url: String,
+    /// RPC endpoints, most preferred first (`STELLAR_RPC_URLS`, or the one
+    /// `STELLAR_RPC_URL`). Never empty, no duplicates.
+    pub rpc_urls: Vec<String>,
     pub passphrase: String,
     /// Registry contract id (32 bytes).
     pub registry: [u8; 32],
     pub keeper: SigningKey,
     pub poll_interval: Duration,
-    /// Inclusion fee bid in stroops, on top of the simulated resource fee.
-    pub inclusion_fee: u32,
+    /// Fixed inclusion fee bid in stroops (`INCLUSION_FEE`). Unset, the
+    /// keeper bids from recent network fees instead.
+    pub inclusion_fee: Option<u32>,
+    /// Percentile of recent Soroban inclusion fees to bid (`p70` by default).
+    pub fee_percentile: &'static str,
+    /// Highest inclusion fee the keeper bids, in stroops.
+    pub max_inclusion_fee: u32,
     pub once: bool,
     /// Simulate everything but never send.
     pub dry_run: bool,
@@ -108,6 +117,62 @@ fn registry_from_deployments(network: &str) -> Option<String> {
     }
 }
 
+/// RPC endpoints from `STELLAR_RPC_URLS` (comma-separated, most preferred
+/// first), or `fallback` when that is unset or empty. Without duplicates.
+pub fn rpc_urls_from(list: Option<&str>, fallback: &str) -> Vec<String> {
+    let mut urls: Vec<String> = Vec::new();
+    let listed = list.unwrap_or("").split(',').map(str::trim);
+    for url in listed.filter(|u| !u.is_empty()) {
+        if !urls.iter().any(|u| u == url) {
+            urls.push(url.to_owned());
+        }
+    }
+    if urls.is_empty() && !fallback.trim().is_empty() {
+        urls.push(fallback.trim().to_owned());
+    }
+    urls
+}
+
+/// How the keeper bids its inclusion fee.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FeeSettings {
+    pub fixed: Option<u32>,
+    pub percentile: &'static str,
+    pub max: u32,
+}
+
+/// Reads `INCLUSION_FEE`, `FEE_PERCENTILE` and `MAX_INCLUSION_FEE`. An unknown
+/// percentile falls back to `p70`, as in the TypeScript keeper.
+pub fn parse_fee_settings(
+    inclusion_fee: Option<&str>,
+    percentile: Option<&str>,
+    max_inclusion_fee: Option<&str>,
+) -> Result<FeeSettings, ConfigError> {
+    let stroops = |name: &str, raw: Option<&str>| -> Result<Option<u32>, ConfigError> {
+        match raw.map(str::trim).filter(|v| !v.is_empty()) {
+            None => Ok(None),
+            Some(v) => match v.parse::<u32>() {
+                Ok(n) if n >= MIN_FEE => Ok(Some(n)),
+                _ => err(format!(
+                    "{name} must be a whole number of stroops, at least {MIN_FEE} (got {v})"
+                )),
+            },
+        }
+    };
+    let fixed = stroops("INCLUSION_FEE", inclusion_fee)?;
+    let max = stroops("MAX_INCLUSION_FEE", max_inclusion_fee)?.unwrap_or(fees::DEFAULT_MAX_FEE);
+    if let Some(fee) = fixed.filter(|fee| *fee > max) {
+        return err(format!(
+            "INCLUSION_FEE ({fee}) is above MAX_INCLUSION_FEE ({max})"
+        ));
+    }
+    Ok(FeeSettings {
+        fixed,
+        percentile: fees::percentile(percentile),
+        max,
+    })
+}
+
 pub fn parse_log_format(raw: Option<&str>) -> LogFormat {
     match raw.map(str::trim) {
         Some(v) if v.eq_ignore_ascii_case("json") => LogFormat::Json,
@@ -123,8 +188,9 @@ impl Config {
             .ok()
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| default_rpc.to_owned());
-        if rpc_url.is_empty() {
-            return err("Set STELLAR_RPC_URL for mainnet");
+        let rpc_urls = rpc_urls_from(env::var("STELLAR_RPC_URLS").ok().as_deref(), &rpc_url);
+        if rpc_urls.is_empty() {
+            return err("Set STELLAR_RPC_URL (or STELLAR_RPC_URLS) for mainnet");
         }
         let registry = match env::var("SOROCRON_CONTRACT_ID")
             .ok()
@@ -149,10 +215,11 @@ impl Config {
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(10_000);
-        let inclusion_fee: u32 = env::var("INCLUSION_FEE")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(1_000);
+        let fee = parse_fee_settings(
+            env::var("INCLUSION_FEE").ok().as_deref(),
+            env::var("FEE_PERCENTILE").ok().as_deref(),
+            env::var("MAX_INCLUSION_FEE").ok().as_deref(),
+        )?;
         let number = |name: &str, default: i128| -> Result<i128, ConfigError> {
             match env::var(name).ok().filter(|v| !v.is_empty()) {
                 None => Ok(default),
@@ -164,12 +231,14 @@ impl Config {
         let log_format = parse_log_format(env::var("LOG_FORMAT").ok().as_deref());
         Ok(Config {
             network,
-            rpc_url,
+            rpc_urls,
             passphrase: passphrase.to_owned(),
             registry: parse_contract(&registry)?,
             keeper,
             poll_interval: Duration::from_millis(poll_ms),
-            inclusion_fee,
+            inclusion_fee: fee.fixed,
+            fee_percentile: fee.percentile,
+            max_inclusion_fee: fee.max,
             once: args.iter().any(|a| a == "--once"),
             dry_run,
             batch_size: number("BATCH_SIZE", 10)?.clamp(1, 20) as usize,
@@ -211,6 +280,60 @@ mod tests {
             "http://localhost:8000/rpc"
         );
         assert!(network_defaults("moon").is_err());
+    }
+
+    #[test]
+    fn reads_several_rpc_endpoints() {
+        let (a, b, c) = (
+            "https://a.example/rpc",
+            "https://b.example/rpc",
+            "https://c.example/rpc",
+        );
+        assert_eq!(rpc_urls_from(Some(&format!(" {a}, {b} ,{a},")), c), [a, b]);
+        assert_eq!(rpc_urls_from(None, c), [c]);
+        assert_eq!(rpc_urls_from(Some(" , "), c), [c]);
+        assert!(rpc_urls_from(Some(""), "").is_empty());
+    }
+
+    #[test]
+    fn reads_fee_settings() {
+        let defaults = parse_fee_settings(None, None, None).unwrap();
+        assert_eq!(
+            defaults,
+            FeeSettings {
+                fixed: None,
+                percentile: "p70",
+                max: 100_000
+            }
+        );
+        let set = parse_fee_settings(Some("2000"), Some("p95"), Some("50000")).unwrap();
+        assert_eq!(
+            set,
+            FeeSettings {
+                fixed: Some(2_000),
+                percentile: "p95",
+                max: 50_000
+            }
+        );
+        // An unknown percentile bids p70, as the TypeScript keeper does.
+        assert_eq!(
+            parse_fee_settings(None, Some("p75"), None)
+                .unwrap()
+                .percentile,
+            "p70"
+        );
+        assert_eq!(
+            parse_fee_settings(Some(""), None, Some(" ")).unwrap(),
+            defaults
+        );
+
+        for bad in ["abc", "-1", "99", "1.5"] {
+            assert!(parse_fee_settings(Some(bad), None, None).is_err(), "{bad}");
+            assert!(parse_fee_settings(None, None, Some(bad)).is_err(), "{bad}");
+        }
+        // A fixed bid can't exceed the ceiling the fee alert compares it with.
+        let above = parse_fee_settings(Some("200000"), None, None).unwrap_err();
+        assert!(above.0.contains("above MAX_INCLUSION_FEE"), "{above}");
     }
 
     #[test]

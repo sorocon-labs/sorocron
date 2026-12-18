@@ -3,7 +3,7 @@
 //! which is simulated, checked, assembled, signed and sent.
 
 use sha2::{Digest, Sha256};
-use stellar_rpc_client::{Client, SimulateTransactionResponse};
+use stellar_rpc_client::{Client, FeeStat, SimulateTransactionResponse};
 use stellar_xdr::{
     Asset, ContractId, ContractIdPreimage, Hash, HashIdPreimage, HashIdPreimageContractId, Limits,
     ScAddress, ScVal, SorobanAuthorizationEntry, SorobanAuthorizedFunction,
@@ -12,6 +12,7 @@ use stellar_xdr::{
 };
 
 use crate::config::{address, Config};
+use crate::fees::MIN_FEE;
 use crate::tx::{self, Error};
 
 /// Registry error names by code (contracts/registry/src/errors.rs).
@@ -91,6 +92,10 @@ pub enum BatchOutcome {
     /// job exhausting the budget, say), or a job asked for the keeper's
     /// authorization. The keeper retries the jobs one by one to find it.
     JobProblem(String),
+    /// Simulated and worth running, but sending failed or the transaction
+    /// didn't apply; the error. Another keeper may have run the jobs first,
+    /// or the inclusion fee was too low.
+    SendFailed(String),
 }
 
 /// Refuses any authorization beyond `registry.function(...)` itself. A job's
@@ -204,11 +209,19 @@ pub struct Registry {
 }
 
 impl Registry {
-    pub fn new(config: Config) -> Result<Self, Error> {
-        Ok(Registry {
-            rpc: Client::new(&config.rpc_url)?,
-            config,
-        })
+    /// Calls the registry through `rpc`.
+    pub fn new(config: Config, rpc: Client) -> Self {
+        Registry { rpc, config }
+    }
+
+    /// Calls the registry through another RPC endpoint from now on.
+    pub fn use_rpc(&mut self, rpc: Client) {
+        self.rpc = rpc;
+    }
+
+    /// Recent Soroban inclusion fees, to bid from.
+    pub async fn fee_stats(&self) -> Result<FeeStat, Error> {
+        Ok(self.rpc.get_fee_stats().await?.soroban_inclusion_fee)
     }
 
     pub fn keeper_address(&self) -> String {
@@ -224,10 +237,13 @@ impl Registry {
         }
     }
 
+    /// Simulates `function(args)` in a transaction bidding `inclusion_fee`.
+    /// Reads pass `MIN_FEE`: simulation doesn't charge it.
     async fn simulate(
         &self,
         function: &str,
         args: Vec<ScVal>,
+        inclusion_fee: u32,
     ) -> Result<Result<(Transaction, SimulateTransactionResponse, ScVal), String>, Error> {
         let tx = tx::invoke(
             &self.config.keeper,
@@ -235,7 +251,7 @@ impl Registry {
             self.config.registry,
             function,
             args,
-            self.config.inclusion_fee,
+            inclusion_fee,
         )?;
         let envelope = TransactionEnvelope::Tx(TransactionV1Envelope {
             tx: tx.clone(),
@@ -258,7 +274,7 @@ impl Registry {
     }
 
     pub async fn job_count(&self) -> Result<u64, Error> {
-        match self.simulate("job_count", vec![]).await? {
+        match self.simulate("job_count", vec![], MIN_FEE).await? {
             Ok((_, _, ScVal::U64(n))) => Ok(n),
             Ok((_, _, other)) => Err(format!("job_count returned {other:?}").into()),
             Err(e) => Err(e.into()),
@@ -267,7 +283,8 @@ impl Registry {
 
     pub async fn is_due(&self, job_id: u64) -> Result<bool, Error> {
         Ok(matches!(
-            self.simulate("is_due", vec![ScVal::U64(job_id)]).await?,
+            self.simulate("is_due", vec![ScVal::U64(job_id)], MIN_FEE)
+                .await?,
             Ok((_, _, ScVal::Bool(true)))
         ))
     }
@@ -276,7 +293,7 @@ impl Registry {
     pub async fn current_fee(&self, job_id: u64) -> Result<i128, Error> {
         Ok(
             match self
-                .simulate("current_fee", vec![ScVal::U64(job_id)])
+                .simulate("current_fee", vec![ScVal::U64(job_id)], MIN_FEE)
                 .await?
             {
                 Ok((_, _, value)) => i128_of(&value).unwrap_or(0),
@@ -287,7 +304,7 @@ impl Registry {
 
     /// Whether jobs pay keepers in native XLM, so fees and network cost compare.
     pub async fn fee_is_native(&self) -> Result<bool, Error> {
-        let config = match self.simulate("config", vec![]).await? {
+        let config = match self.simulate("config", vec![], MIN_FEE).await? {
             Ok((_, _, value)) => value,
             Err(e) => return Err(e.into()),
         };
@@ -301,13 +318,15 @@ impl Registry {
         }))
     }
 
-    /// Runs every job in `job_ids` that may run now in one transaction, once
-    /// simulation shows something runs and, when fees are in XLM, that the
-    /// fees cover the cost by `min_profit` stroops.
+    /// Runs every job in `job_ids` that may run now in one transaction
+    /// bidding `inclusion_fee`, once simulation shows something runs and,
+    /// when fees are in XLM, that the fees cover the cost by `min_profit`
+    /// stroops.
     pub async fn execute_batch(
         &self,
         job_ids: &[u64],
         fee_is_native: bool,
+        inclusion_fee: u32,
     ) -> Result<BatchOutcome, Error> {
         let ids = ScVal::Vec(Some(
             job_ids
@@ -317,13 +336,14 @@ impl Registry {
                 .try_into()?,
         ));
         let args = vec![tx::account_address(&self.config.keeper), ids];
-        let (unsigned, sim, value) = match self.simulate("execute_batch", args).await? {
-            Ok(simulated) => simulated,
-            // Registry errors (paused, not staked) apply to every job; any
-            // other failure comes from something one of the jobs does.
-            Err(reason) if reason.contains('#') => return Ok(BatchOutcome::Skipped(reason)),
-            Err(reason) => return Ok(BatchOutcome::JobProblem(reason)),
-        };
+        let (unsigned, sim, value) =
+            match self.simulate("execute_batch", args, inclusion_fee).await? {
+                Ok(simulated) => simulated,
+                // Registry errors (paused, not staked) apply to every job; any
+                // other failure comes from something one of the jobs does.
+                Err(reason) if reason.contains('#') => return Ok(BatchOutcome::Skipped(reason)),
+                Err(reason) => return Ok(BatchOutcome::JobProblem(reason)),
+            };
         let auth: Vec<SorobanAuthorizationEntry> = sim
             .results()?
             .into_iter()
@@ -346,7 +366,7 @@ impl Registry {
         for id in &ran {
             earned += self.current_fee(*id).await?;
         }
-        let cost = sim.min_resource_fee as i128 + self.config.inclusion_fee as i128;
+        let cost = sim.min_resource_fee as i128 + inclusion_fee as i128;
         let too_costly = !fee_is_native
             && self.config.max_cost_per_job > 0
             && cost > self.config.max_cost_per_job * ran.len() as i128;
@@ -356,8 +376,10 @@ impl Registry {
         if self.config.dry_run {
             return Ok(BatchOutcome::Simulated(ran));
         }
-        let hash = self.send(unsigned, sim).await?;
-        Ok(BatchOutcome::Executed { ran, earned, hash })
+        match self.send(unsigned, sim).await {
+            Ok(hash) => Ok(BatchOutcome::Executed { ran, earned, hash }),
+            Err(err) => Ok(BatchOutcome::SendFailed(err.to_string())),
+        }
     }
 
     /// Assembles a simulated call, signs it and waits for it to apply.

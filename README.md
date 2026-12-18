@@ -182,7 +182,7 @@ The keepers, CLI and scripts read environment variables, usually from `keeper-bo
 |---|---|---|
 | `STELLAR_SECRET_KEY` | none | The staked keeper's key; receives fees and signs |
 | `STELLAR_NETWORK` | `testnet` | `testnet`, `mainnet` or `local` |
-| `STELLAR_RPC_URL` / `STELLAR_RPC_URLS` | public testnet RPC | One endpoint, or several with failover (TypeScript keeper) |
+| `STELLAR_RPC_URL` / `STELLAR_RPC_URLS` | public testnet RPC | One endpoint, or several with failover |
 | `SOROCRON_CONTRACT_ID` | from `deployments/<network>.json` | Registry address |
 | `POLL_INTERVAL_MS` | `10000` | Time between keeper ticks |
 | `BATCH_SIZE` | `10` | Jobs per `execute_batch` (1 to 20) |

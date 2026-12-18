@@ -194,6 +194,16 @@ npm run cli -- jobs create --target C... --function rebalance --weekly mon@09:30
 # Run once after each run of job 7 (harvest, then compound)
 npm run cli -- jobs create --target C... --function compound --every 1h --after 7 --fee 0.1
 
+# Change some of a job's settings and keep the rest, its id, balance and
+# history. Each option sets one field of the registry's JobUpdate:
+#   --fee fee_per_run    --max-fee max_fee_per_run (0: flat)
+#   --every interval (and an Interval schedule)    --runs max_runs (0: no limit)
+#   --end end_at ("never": no end)    --resolver resolver ("none" removes it)
+#   --after after ("none" removes it)    --keepers keepers (comma-separated, "any" allows all)
+npm run cli -- jobs update 7 --fee 0.2 --max-fee 0.5
+npm run cli -- jobs update 7 --every 30m --runs 100 --end 2027-01-01
+npm run cli -- jobs update 7 --resolver none --keepers GA...,GB...
+
 npm run cli -- jobs fund 7 5          # add 5 XLM
 npm run cli -- jobs withdraw 7 2      # take 2 XLM back
 npm run cli -- jobs pause 7
