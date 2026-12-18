@@ -14,7 +14,7 @@ import { checkKeeperAuth } from "./auth.js";
 import { RestoreRequiredError, SoroCronError, parseContractError } from "./errors.js";
 import type { NetworkConfig } from "./networks.js";
 import { fetchEvents, offersTo, toExecution, topicFilter, type EventPage, type Execution, type FetchEventsOptions } from "./events.js";
-import type { Config, Job, JobParams, JobState, JobUpdate, Keeper, KeeperStats, PendingUpgrade } from "./types.js";
+import type { Config, Job, JobParams, JobState, JobUpdate, Keeper, KeeperStats, Limits, PendingUpgrade } from "./types.js";
 import { suggestFee, type FeeSuggestion, type JobCall, type SuggestFeeOptions } from "./fees.js";
 
 export interface ConnectOptions {
@@ -45,7 +45,7 @@ export interface Prepared<T> {
   send(): Promise<Sent<T>>;
 }
 
-/** Page size used by `allJobs`; matches the registry's MAX_GET_JOBS_LIMIT. */
+/** Fallback page size for registries without `limits()`. */
 export const PAGE_SIZE = 50;
 
 type Method = (args?: Record<string, unknown>) => Promise<contract.AssembledTransaction<unknown>>;
@@ -110,6 +110,10 @@ export class SoroCron {
     return this.read("config");
   }
 
+  limits(): Promise<Limits> {
+    return this.read("limits");
+  }
+
   /** Interface version, or 2 for registries deployed before `version()` existed. */
   async version(): Promise<number> {
     try {
@@ -138,8 +142,8 @@ export class SoroCron {
     return jobArgs(tx.simulationData.result.retval);
   }
 
-  getJobs(start: bigint, limit = PAGE_SIZE): Promise<Job[]> {
-    return this.read("get_jobs", { start, limit });
+  async getJobs(start: bigint, limit?: number): Promise<Job[]> {
+    return this.read("get_jobs", { start, limit: limit ?? (await this.pageSize()) });
   }
 
   /**
@@ -153,15 +157,35 @@ export class SoroCron {
       const jobs = await Promise.all(ids.map((id) => this.getJob(id)));
       return jobs.filter((job): job is Job => job !== undefined);
     }
+    const pageSize = await this.pageSize();
     const pages: Promise<Job[]>[] = [];
-    for (let start = 0n; start < count; start += BigInt(PAGE_SIZE)) {
-      pages.push(this.getJobs(start, PAGE_SIZE));
+    for (let start = 0n; start < count; start += BigInt(pageSize)) {
+      pages.push(this.getJobs(start, pageSize));
     }
     return (await Promise.all(pages)).flat();
   }
 
-  jobsByOwner(owner: string): Promise<bigint[]> {
-    return this.read("jobs_by_owner", { owner });
+  async jobsByOwner(owner: string): Promise<bigint[]> {
+    if (typeof this.client["jobs_by_owner_page"] !== "function") {
+      return this.read("jobs_by_owner", { owner });
+    }
+
+    const pageSize = await this.pageSize();
+    const ids: bigint[] = [];
+    for (let start = 0; ; start += pageSize) {
+      const page = await this.read<bigint[]>("jobs_by_owner_page", { owner, start, limit: pageSize });
+      for (const id of page) ids.push(id);
+      if (page.length < pageSize) return ids;
+    }
+  }
+
+  private async pageSize(): Promise<number> {
+    if (typeof this.client["limits"] !== "function") return PAGE_SIZE;
+    const { max_get_jobs_limit: pageSize } = await this.limits();
+    if (!Number.isSafeInteger(pageSize) || pageSize <= 0) {
+      throw new Error(`Registry ${this.contractId} returned an invalid max_get_jobs_limit`);
+    }
+    return pageSize;
   }
 
   /** The small per-run part of a job: one ledger entry, cheapest to poll. */

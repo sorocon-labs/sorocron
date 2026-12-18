@@ -54,6 +54,7 @@ export type {
   JobUpdate,
   Keeper,
   KeeperStats,
+  Limits,
   PendingUpgrade,
   Schedule,
 } from "./types.js";

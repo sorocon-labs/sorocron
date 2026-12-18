@@ -41,8 +41,8 @@ pub use types::{
 
 use executor::ExecutorClient;
 use soroban_sdk::{
-    contract, contractimpl, panic_with_error, token, vec, xdr::ToXdr, Address, Bytes, BytesN,
-    ContractExecutable, Env, IntoVal, Symbol, Vec,
+    contract, contractimpl, contracttype, panic_with_error, token, vec, xdr::ToXdr, Address, Bytes,
+    BytesN, ContractExecutable, Env, IntoVal, Symbol, Vec,
 };
 use types::KeeperRecent;
 
@@ -88,7 +88,20 @@ const MAX_BPS_SCALE: u64 = 10_000;
 pub const DEFAULT_MAX_FAILURES: u32 = 3;
 
 /// Returned by `version()`. See its doc comment.
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
+
+/// Read-only registry limits, in the units used by their corresponding views and settings.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Limits {
+    pub max_get_jobs_limit: u32,
+    pub max_batch: u32,
+    pub max_job_keepers: u32,
+    pub max_active_keepers: u32,
+    pub max_grace_period: u64,
+    pub max_unbonding_epoch: u64,
+    pub max_bps: u32,
+}
 
 #[contract]
 pub struct SoroCron;
@@ -864,6 +877,19 @@ impl SoroCron {
         storage::load_config(&env)
     }
 
+    /// Protocol limits that clients may otherwise need to hardcode.
+    pub fn limits() -> Limits {
+        Limits {
+            max_get_jobs_limit: MAX_GET_JOBS_LIMIT,
+            max_batch: MAX_BATCH,
+            max_job_keepers: MAX_JOB_KEEPERS,
+            max_active_keepers: MAX_ACTIVE_KEEPERS,
+            max_grace_period: MAX_GRACE_PERIOD,
+            max_unbonding_epoch: MAX_UNBONDING_EPOCH,
+            max_bps: MAX_BPS,
+        }
+    }
+
     pub fn get_job(env: Env, job_id: u64) -> Option<Job> {
         storage::get_job(&env, job_id)
     }
@@ -958,6 +984,24 @@ impl SoroCron {
     // Cancelled jobs are removed from this list.
     pub fn jobs_by_owner(env: Env, owner: Address) -> Vec<u64> {
         storage::owner_jobs(&env, &owner)
+    }
+
+    /// A page of the ids currently owned by `owner`, in creation or handover order.
+    /// `start` is the index in that owner's list, and `limit` is capped at
+    /// `MAX_GET_JOBS_LIMIT`.
+    pub fn jobs_by_owner_page(env: Env, owner: Address, start: u32, limit: u32) -> Vec<u64> {
+        let ids = storage::owner_jobs(&env, &owner);
+        let start = start.min(ids.len());
+        let end = start
+            .saturating_add(limit.min(MAX_GET_JOBS_LIMIT))
+            .min(ids.len());
+        let mut page = Vec::new(&env);
+        let mut index = start;
+        while index < end {
+            page.push_back(ids.get(index).unwrap());
+            index += 1;
+        }
+        page
     }
 
     /// Number of job ids ever issued.

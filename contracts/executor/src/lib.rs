@@ -51,9 +51,17 @@ impl Executor {
 mod test {
     use super::{Executor, ExecutorClient};
     use soroban_sdk::{
-        contract, contractimpl, testutils::Address as _, vec, Address, Env, IntoVal, Symbol,
-        TryFromVal, Val, Vec,
+        contract, contracterror, contractimpl, panic_with_error, testutils::Address as _, vec,
+        Address, Env, IntoVal, Symbol, TryFromVal, Val, Vec,
     };
+
+    #[contracterror]
+    #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
+    #[repr(u32)]
+    enum TargetError {
+        Panicked = 6,
+        Returned = 7,
+    }
 
     #[contract]
     pub struct Echo;
@@ -62,6 +70,14 @@ mod test {
     impl Echo {
         pub fn echo(_env: Env, value: u32) -> u32 {
             value
+        }
+
+        pub fn panic(env: Env) {
+            panic_with_error!(env, TargetError::Panicked);
+        }
+
+        pub fn fail(_env: Env) -> Result<(), TargetError> {
+            Err(TargetError::Returned)
         }
     }
 
@@ -88,6 +104,32 @@ mod test {
         let args: Vec<Val> = vec![&env, 7u32.into_val(&env)];
         let out = executor.execute(&echo, &Symbol::new(&env, "echo"), &args);
         assert_eq!(u32::try_from_val(&env, &out).unwrap(), 7);
+    }
+
+    #[test]
+    fn propagates_target_panic() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let (_, executor, echo) = setup(&env);
+        let args: Vec<Val> = vec![&env];
+
+        assert_eq!(
+            executor.try_execute(&echo, &Symbol::new(&env, "panic"), &args),
+            Err(Ok(TargetError::Panicked))
+        );
+    }
+
+    #[test]
+    fn propagates_target_contract_error() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let (_, executor, echo) = setup(&env);
+        let args: Vec<Val> = vec![&env];
+
+        assert_eq!(
+            executor.try_execute(&echo, &Symbol::new(&env, "fail"), &args),
+            Err(Ok(TargetError::Returned))
+        );
     }
 
     #[test]

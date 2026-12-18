@@ -1,6 +1,7 @@
 use crate::{
-    events, Error, JobParams, JobUpdate, Schedule, SoroCron, SoroCronClient, MAX_BATCH,
-    MAX_MIN_INTERVAL, VERSION,
+    events, Error, JobParams, JobUpdate, Limits, Schedule, SoroCron, SoroCronClient,
+    MAX_ACTIVE_KEEPERS, MAX_BATCH, MAX_BPS, MAX_GET_JOBS_LIMIT, MAX_GRACE_PERIOD, MAX_JOB_KEEPERS,
+    MAX_MIN_INTERVAL, MAX_UNBONDING_EPOCH, VERSION,
 };
 use soroban_sdk::testutils::Deployer as _;
 use soroban_sdk::{
@@ -174,6 +175,23 @@ fn constructor_stores_config() {
 }
 
 #[test]
+fn limits_matches_registry_constants() {
+    let s = setup();
+    assert_eq!(
+        s.cron.limits(),
+        Limits {
+            max_get_jobs_limit: MAX_GET_JOBS_LIMIT,
+            max_batch: MAX_BATCH,
+            max_job_keepers: MAX_JOB_KEEPERS,
+            max_active_keepers: MAX_ACTIVE_KEEPERS,
+            max_grace_period: MAX_GRACE_PERIOD,
+            max_unbonding_epoch: MAX_UNBONDING_EPOCH,
+            max_bps: MAX_BPS,
+        }
+    );
+}
+
+#[test]
 #[should_panic(expected = "Error(Contract, #5)")]
 fn constructor_rejects_negative_min_stake() {
     let env = Env::default();
@@ -224,6 +242,42 @@ fn create_job_assigns_sequential_ids() {
     assert_eq!(s.cron.job_count(), 2);
 }
 
+#[test]
+fn jobs_by_owner_page_handles_empty_partial_and_out_of_range_pages() {
+    let s = setup();
+    assert_eq!(
+        s.cron.jobs_by_owner_page(&s.owner, &0, &MAX_GET_JOBS_LIMIT),
+        Vec::<u64>::new(&s.env)
+    );
+
+    for _ in 0..3 {
+        s.cron.create_job(&s.owner, &params(&s), &100);
+    }
+
+    assert_eq!(
+        s.cron.jobs_by_owner_page(&s.owner, &1, &2),
+        vec![&s.env, 1, 2]
+    );
+    assert_eq!(
+        s.cron.jobs_by_owner_page(&s.owner, &3, &2),
+        Vec::<u64>::new(&s.env)
+    );
+    assert_eq!(
+        s.cron.jobs_by_owner_page(&s.owner, &u32::MAX, &u32::MAX),
+        Vec::<u64>::new(&s.env)
+    );
+
+    for _ in 0..(MAX_GET_JOBS_LIMIT - 2) {
+        s.cron.create_job(&s.owner, &params(&s), &100);
+    }
+    let first_page = s.cron.jobs_by_owner_page(&s.owner, &0, &u32::MAX);
+    assert_eq!(first_page.len(), MAX_GET_JOBS_LIMIT);
+    assert_eq!(
+        s.cron
+            .jobs_by_owner_page(&s.owner, &MAX_GET_JOBS_LIMIT, &u32::MAX),
+        vec![&s.env, MAX_GET_JOBS_LIMIT as u64]
+    );
+}
 #[test]
 fn create_job_validates_params() {
     let s = setup();
