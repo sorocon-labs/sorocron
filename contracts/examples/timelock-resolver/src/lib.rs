@@ -218,4 +218,36 @@ mod test {
     }
 
     use soroban_sdk::testutils::Ledger;
+
+    #[test]
+    fn eta_minus_one_is_queued() {
+        let h = Harness::new();
+        let (r, proposal, eta) = setup(&h);
+        h.env.ledger().set_timestamp(eta - 1);
+        assert_eq!(r.state(&proposal), ProposalState::Queued);
+    }
+
+    #[test]
+    fn eta_is_ready() {
+        let h = Harness::new();
+        let (r, proposal, eta) = setup(&h);
+        h.env.ledger().set_timestamp(eta);
+        assert_eq!(r.state(&proposal), ProposalState::Ready);
+    }
+
+    #[test]
+    fn eta_plus_window_is_expired() {
+        let h = Harness::new();
+        let (r, proposal, eta) = setup(&h);
+        h.env.ledger().set_timestamp(eta + 3 * DAY);
+        assert_eq!(r.state(&proposal), ProposalState::Expired);
+    }
+
+    #[test]
+    fn eta_plus_window_plus_one_is_expired() {
+        let h = Harness::new();
+        let (r, proposal, eta) = setup(&h);
+        h.env.ledger().set_timestamp(eta + 3 * DAY + 1);
+        assert_eq!(r.state(&proposal), ProposalState::Expired);
+    }
 }

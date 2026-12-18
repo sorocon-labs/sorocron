@@ -190,6 +190,6 @@ The test `guardian_job_keeps_target_contract_from_being_archived` runs this end 
 | 27 | `NotAssignedKeeper` | Inside the grace period only the run's assigned keeper may execute |
 | 28 | `TargetHalted` | The admin halted every job calling this target |
 | 29 | `InvalidCalendar` | Calendar hour, minute or weekday out of range, or a calendar with a non-zero interval |
-| 30 | `InvalidSetting` | Protocol fee above 10%, fee ceiling below the base fee, an assigned window over a day, or a protocol fee without a treasury |
+| 30 | `InvalidSetting` | Protocol fee above 10%, fee ceiling below the base fee, an assigned window over a day, a `min_interval` over 30 days, or a protocol fee without a treasury |
 | 31 | `TooManyKeepers` | Keeper allowlist longer than 10 |
 | 32 | `AwaitingDependency` | The job follows another job that hasn't run again since, or no longer exists |

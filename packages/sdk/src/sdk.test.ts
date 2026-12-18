@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { scValToNative, xdr } from "@stellar/stellar-sdk";
+import { nativeToScVal, scValToNative, xdr } from "@stellar/stellar-sdk";
 import {
   ERRORS,
   currentFee,
@@ -15,6 +15,7 @@ import {
   depositFor,
   formatAmount,
   formatDuration,
+  jobArgs,
   jobStatus,
   parseAmount,
   parseArg,
@@ -238,5 +239,28 @@ describe("events", () => {
     const [name, ...rest] = topicFilter("job_owner_proposed", 1);
     expect(scValToNative(xdr.ScVal.fromXDR(name, "base64"))).toBe("job_owner_proposed");
     expect(rest).toEqual(["*"]);
+  });
+});
+
+describe("jobArgs", () => {
+  const entry = (key: string, val: xdr.ScVal) => new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol(key), val });
+
+  it("returns a job's stored arguments without decoding them", () => {
+    const args = [nativeToScVal(1, { type: "u32" }), nativeToScVal(1n, { type: "u64" }), xdr.ScVal.scvSymbol("go")];
+    const job = xdr.ScVal.scvMap([
+      entry("after", xdr.ScVal.scvVoid()),
+      entry("args", xdr.ScVal.scvVec(args)),
+      entry("function", xdr.ScVal.scvSymbol("bump")),
+    ]);
+    const found = jobArgs(job)!;
+    expect(found.map((v) => v.type)).toEqual(["scvU32", "scvU64", "scvSymbol"]);
+    expect(found.map((v) => v.toXDR("base64"))).toEqual(args.map((v) => v.toXDR("base64")));
+    expect(jobArgs(xdr.ScVal.scvMap([entry("args", xdr.ScVal.scvVec([]))]))).toEqual([]);
+  });
+
+  it("is undefined for a job that doesn't exist", () => {
+    expect(jobArgs(xdr.ScVal.scvVoid())).toBeUndefined();
+    expect(jobArgs(undefined)).toBeUndefined();
+    expect(jobArgs(xdr.ScVal.scvMap([entry("function", xdr.ScVal.scvSymbol("bump"))]))).toBeUndefined();
   });
 });

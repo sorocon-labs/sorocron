@@ -144,6 +144,7 @@ await cron.createJob(
 | `pendingUpgrade`, `upgradeDelay` | announced registry upgrades (v5 registries) |
 | `stake`, `beginUnbonding`, `withdrawStake`, `execute`, `executeBatch` | keeper functions |
 | `config`, `version`, `jobCount`, `getJob`, `getJobs`, `allJobs`, `jobsByOwner`, `getKeeper`, `isDue` | views |
+| `getJobArgs` | a job's arguments as stored (`xdr.ScVal[]`), to pass back to `updateJob` unchanged |
 
 ## Errors
 

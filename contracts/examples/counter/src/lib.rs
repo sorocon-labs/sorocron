@@ -30,7 +30,8 @@ impl Counter {
 #[cfg(test)]
 mod test {
     use super::{Counter, CounterClient};
-    use soroban_sdk::Env;
+    use soroban_sdk::{vec, Env, IntoVal};
+    use sorocron_testkit::Harness;
 
     #[test]
     fn increments() {
@@ -40,5 +41,21 @@ mod test {
         assert_eq!(client.increment(&2), 2);
         assert_eq!(client.increment(&3), 5);
         assert_eq!(client.count(), 5);
+    }
+
+    #[test]
+    fn runs_through_registry() {
+        let h = Harness::new();
+        let counter_id = h.env.register(Counter, ());
+        let client = CounterClient::new(&h.env, &counter_id);
+
+        let args = vec![&h.env, 1u32.into_val(&h.env)];
+        let job = h.schedule(&counter_id, "increment", args, 60);
+
+        h.run(job);
+        h.advance(60);
+        h.run(job);
+
+        assert_eq!(client.count(), 2);
     }
 }
