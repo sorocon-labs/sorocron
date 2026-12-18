@@ -627,6 +627,34 @@ fn get_jobs_caps_limit() {
 }
 
 #[test]
+fn due_jobs_returns_empty_when_out_of_range_paused_or_no_executor() {
+    let s = setup_without_executor();
+    s.cron.create_job(&s.owner, &params(&s), &100);
+    assert_eq!(s.cron.due_jobs(&0, &10), Vec::new(&s.env));
+
+    let s = setup();
+    s.cron.create_job(&s.owner, &params(&s), &100);
+    assert_eq!(s.cron.due_jobs(&5, &10), Vec::new(&s.env));
+    assert_eq!(s.cron.due_jobs(&0, &0), Vec::new(&s.env));
+
+    s.cron.set_paused(&true);
+    assert_eq!(s.cron.due_jobs(&0, &10), Vec::new(&s.env));
+}
+
+#[test]
+fn due_jobs_caps_limit_and_pages() {
+    let s = setup();
+    let total = crate::MAX_GET_JOBS_LIMIT + 5;
+    for _ in 0..total {
+        s.cron.create_job(&s.owner, &params(&s), &100);
+    }
+    let page1 = s.cron.due_jobs(&0, &1_000);
+    assert_eq!(page1.len(), crate::MAX_GET_JOBS_LIMIT);
+    let page2 = s.cron.due_jobs(&(crate::MAX_GET_JOBS_LIMIT as u64), &1_000);
+    assert_eq!(page2.len(), 5);
+}
+
+#[test]
 fn withdraw_job_balance_partial() {
     let s = setup();
     let id = s.cron.create_job(&s.owner, &params(&s), &100);

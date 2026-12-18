@@ -18,6 +18,7 @@ pub trait Contract {
     ) -> Result<(), Error>;
     fn get_job(env: soroban_sdk::Env, job_id: u64) -> Option<Job>;
     fn version(env: soroban_sdk::Env) -> u32;
+    fn due_jobs(env: soroban_sdk::Env, start: u64, limit: u32) -> soroban_sdk::Vec<u64>;
     fn fund_job(
         env: soroban_sdk::Env,
         from: soroban_sdk::Address,
