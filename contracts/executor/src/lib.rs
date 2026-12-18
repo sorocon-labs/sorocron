@@ -52,13 +52,13 @@ mod test {
     use super::{Executor, ExecutorClient};
     use soroban_sdk::{
         contract, contracterror, contractimpl, panic_with_error, testutils::Address as _, vec,
-        Address, Env, IntoVal, Symbol, TryFromVal, Val, Vec,
+        Address, Env, Error, IntoVal, Symbol, TryFromVal, Val, Vec,
     };
 
     #[contracterror]
     #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
     #[repr(u32)]
-    enum TargetError {
+    pub enum TargetError {
         Panicked = 6,
         Returned = 7,
     }
@@ -113,10 +113,12 @@ mod test {
         let (_, executor, echo) = setup(&env);
         let args: Vec<Val> = vec![&env];
 
-        assert_eq!(
-            executor.try_execute(&echo, &Symbol::new(&env, "panic"), &args),
-            Err(Ok(TargetError::Panicked))
-        );
+        // `execute` returns a bare `Val`, which has no `PartialEq`, so compare
+        // only the error side of the result.
+        let err = executor
+            .try_execute(&echo, &Symbol::new(&env, "panic"), &args)
+            .expect_err("the call must fail");
+        assert_eq!(err, Ok(Error::from(TargetError::Panicked)));
     }
 
     #[test]
@@ -126,10 +128,12 @@ mod test {
         let (_, executor, echo) = setup(&env);
         let args: Vec<Val> = vec![&env];
 
-        assert_eq!(
-            executor.try_execute(&echo, &Symbol::new(&env, "fail"), &args),
-            Err(Ok(TargetError::Returned))
-        );
+        // `execute` returns a bare `Val`, which has no `PartialEq`, so compare
+        // only the error side of the result.
+        let err = executor
+            .try_execute(&echo, &Symbol::new(&env, "fail"), &args)
+            .expect_err("the call must fail");
+        assert_eq!(err, Ok(Error::from(TargetError::Returned)));
     }
 
     #[test]

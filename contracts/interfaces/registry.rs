@@ -10,8 +10,8 @@ pub trait Contract {
         amount: i128,
     ) -> Result<i128, Error>;
     fn config(env: soroban_sdk::Env) -> Config;
-    fn limits(env: soroban_sdk::Env) -> Limits;
     fn is_due(env: soroban_sdk::Env, job_id: u64) -> bool;
+    fn limits(env: soroban_sdk::Env) -> Limits;
     fn execute(
         env: soroban_sdk::Env,
         keeper: soroban_sdk::Address,
@@ -78,12 +78,6 @@ pub trait Contract {
         env: soroban_sdk::Env,
         owner: soroban_sdk::Address,
     ) -> soroban_sdk::Vec<u64>;
-    fn jobs_by_owner_page(
-        env: soroban_sdk::Env,
-        owner: soroban_sdk::Address,
-        start: u32,
-        limit: u32,
-    ) -> soroban_sdk::Vec<u64>;
     fn pending_admin(env: soroban_sdk::Env) -> Option<soroban_sdk::Address>;
     fn propose_admin(env: soroban_sdk::Env, new_admin: soroban_sdk::Address);
     fn set_min_stake(env: soroban_sdk::Env, min_stake: i128) -> Result<(), Error>;
@@ -137,6 +131,12 @@ pub trait Contract {
         halted: bool,
     );
     fn set_upgrade_delay(env: soroban_sdk::Env, upgrade_delay: u64) -> Result<(), Error>;
+    fn jobs_by_owner_page(
+        env: soroban_sdk::Env,
+        owner: soroban_sdk::Address,
+        start: u32,
+        limit: u32,
+    ) -> soroban_sdk::Vec<u64>;
     fn set_keeper_windows(env: soroban_sdk::Env, grace_period: u64) -> Result<(), Error>;
     fn set_unbonding_epoch(
         env: soroban_sdk::Env,
@@ -148,6 +148,17 @@ pub trait Contract {
         amount: i128,
     ) -> Result<i128, Error>;
     fn cancel_admin_proposal(env: soroban_sdk::Env) -> Result<(), Error>;
+}
+#[soroban_sdk::contracttype]
+#[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
+pub struct Limits {
+    pub max_active_keepers: u32,
+    pub max_batch: u32,
+    pub max_bps: u32,
+    pub max_get_jobs_limit: u32,
+    pub max_grace_period: u64,
+    pub max_job_keepers: u32,
+    pub max_unbonding_epoch: u64,
 }
 #[soroban_sdk::contracttype]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
@@ -261,17 +272,6 @@ pub struct PendingUpgrade {
     pub available_at: u64,
     pub proposed_at: u64,
     pub wasm_hash: soroban_sdk::BytesN<32>,
-}
-#[soroban_sdk::contracttype]
-#[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
-pub struct Limits {
-    pub max_active_keepers: u32,
-    pub max_batch: u32,
-    pub max_bps: u32,
-    pub max_get_jobs_limit: u32,
-    pub max_grace_period: u64,
-    pub max_job_keepers: u32,
-    pub max_unbonding_epoch: u64,
 }
 #[soroban_sdk::contracttype]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
