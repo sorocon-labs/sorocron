@@ -17,14 +17,15 @@ use that shape.
 
 | Example | Calls | Shows |
 |---|---|---|
-| [`counter`](counter) | `increment(by)` | The smallest possible target |
-| [`vesting`](vesting) | `release_vested(beneficiary)` monthly | Releasing vested tokens without anyone remembering to |
-| [`dca`](dca) | `swap_tranche()` daily | Dollar-cost averaging through a Soroswap router that can't be drained ([walkthrough](../../docs/tutorials/dca.md)) |
-| [`subscription`](subscription) | `charge(subscriber)` each period | Recurring payments pulled from a SEP-41 allowance, at most once per period |
-| [`limit-order`](limit-order) | `fill()` | A limit order that fills once the market reaches the limit ([tutorial](../../docs/tutorials/limit-order.md)) |
-| [`liquidation-position`](liquidation-position) | `liquidate()` | A lending position that liquidates when its health factor drops below 1, using Reflector prices ([tutorial](../../docs/tutorials/liquidation.md)) |
-| [`timelock`](timelock) | `execute_ready()` hourly | A DAO timelock whose passed proposals execute themselves |
-| [`self-extending`](self-extending) | `extend_ttl()` daily | Keeping persistent storage from being archived |
+| [`counter`](counter/README.md) | `increment(by)` | The smallest possible target |
+| [`auto-compound`](auto-compound/README.md) | `harvest()` then `compound()` | Chaining two jobs with `after` |
+| [`vesting`](vesting/README.md) | `release_vested(beneficiary)` monthly | Releasing vested tokens without anyone remembering to |
+| [`dca`](dca/README.md) | `swap_tranche()` daily | Dollar-cost averaging through a Soroswap router that can't be drained ([walkthrough](../../docs/tutorials/dca.md)) |
+| [`subscription`](subscription/README.md) | `charge(subscriber)` each period | Recurring payments pulled from a SEP-41 allowance, at most once per period |
+| [`payroll`](payroll/README.md) | `pay()` monthly | One run pays a whole recipient list, at most once per period |
+| [`limit-order`](limit-order/README.md) | `fill()` | A limit order that fills once the market reaches the limit ([tutorial](../../docs/tutorials/limit-order.md)) |
+| [`timelock`](timelock/README.md) | `execute_ready()` hourly | A DAO timelock whose passed proposals execute themselves |
+| [`self-extending`](self-extending/README.md) | `extend_ttl()` daily | Keeping persistent storage from being archived |
 
 The TTL Guardian ([`contracts/ttl-guardian`](../ttl-guardian)) is a target
 too: schedule `extend(contract, threshold, extend_to)` to keep any
@@ -34,13 +35,13 @@ contract's instance and code alive.
 
 | Example | `should_run` is true when |
 |---|---|
-| [`flag-resolver`](flag-resolver) | An admin has set a flag |
-| [`price-resolver`](price-resolver) | A [Reflector](https://reflector.network) oracle price is above or below a threshold, and fresh |
-| [`oracle-trigger`](oracle-trigger) | A pushed price crosses a threshold, and is no older than `max_age` |
-| [`composite-resolver`](composite-resolver) | ALL or ANY of several other resolvers agree |
-| [`rebalance-resolver`](rebalance-resolver) | A pool's reserve ratio drifts past a band around its target |
-| [`nft-floor-trigger`](nft-floor-trigger) | An NFT collection's floor drops below a bid |
-| [`timelock-resolver`](timelock-resolver) | A governance proposal is inside its execution window |
+| [`flag-resolver`](flag-resolver/README.md) | An admin has set a flag |
+| [`price-resolver`](price-resolver/README.md) | A [Reflector](https://reflector.network) oracle price is above or below a threshold, and fresh |
+| [`oracle-trigger`](oracle-trigger/README.md) | A pushed price crosses a threshold, and is no older than `max_age` |
+| [`composite-resolver`](composite-resolver/README.md) | ALL or ANY of several other resolvers agree |
+| [`rebalance-resolver`](rebalance-resolver/README.md) | A pool's reserve ratio drifts past a band around its target |
+| [`nft-floor-trigger`](nft-floor-trigger/README.md) | An NFT collection's floor drops below a bid |
+| [`timelock-resolver`](timelock-resolver/README.md) | A governance proposal is inside its execution window |
 
 `dca`, `subscription`, `limit-order` and `timelock` are also their own
 resolvers, so keepers never pay for a run that would do nothing.

@@ -1,0 +1,20 @@
+[package]
+name = "sorocron-example-auto-compound"
+description = "SoroCron example: Auto-compounding vault where compound follows harvest via the registry's after link"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+crate-type = ["lib", "cdylib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+sorocron-testkit = { path = "../../testkit" }
