@@ -230,7 +230,7 @@ stellar contract invoke --id $REG --source me --network testnet --send=yes -- \
 
 ### set_min_interval
 
-`0` disables the check (the default).
+`0` disables the check (the default). At most 30 days (`MAX_MIN_INTERVAL`, 2592000 seconds); a larger value fails with `InvalidSetting` (#30).
 
 ```bash
 stellar contract invoke --id $REG --source me --network testnet --send=yes -- \

@@ -9,7 +9,7 @@
  * Pass `publicKey` and `signTransaction` (Freighter's, or a Keypair) to send
  * transactions; reads work without them.
  */
-import { contract, rpc } from "@stellar/stellar-sdk";
+import { contract, rpc, xdr } from "@stellar/stellar-sdk";
 import { checkKeeperAuth } from "./auth.js";
 import { RestoreRequiredError, SoroCronError, parseContractError } from "./errors.js";
 import type { NetworkConfig } from "./networks.js";
@@ -125,6 +125,17 @@ export class SoroCron {
 
   getJob(jobId: bigint): Promise<Job | undefined> {
     return this.read("get_job", { job_id: jobId });
+  }
+
+  /**
+   * A job's call arguments exactly as stored, or `undefined` when the job
+   * doesn't exist. `getJob` decodes them to plain values, which lose their
+   * types (a `u32` and a `u64` both come back as numbers), so `updateJob`
+   * needs these to resend the arguments unchanged.
+   */
+  async getJobArgs(jobId: bigint): Promise<xdr.ScVal[] | undefined> {
+    const tx = await this.client["get_job"].call(this.client, { job_id: jobId });
+    return jobArgs(tx.simulationData.result.retval);
   }
 
   getJobs(start: bigint, limit = PAGE_SIZE): Promise<Job[]> {
@@ -395,6 +406,20 @@ export class SoroCron {
 }
 
 /** Unwraps a contract `Result` from a simulation, throwing SoroCronError on `Err`. */
+/**
+ * The `args` of a job from `get_job`'s raw return value (a `Job` map, or
+ * void for a job that doesn't exist), without decoding them.
+ */
+export function jobArgs(value: xdr.ScVal | undefined): xdr.ScVal[] | undefined {
+  if (value?.type !== "scvMap") return undefined;
+  for (const { key, val } of value.map ?? []) {
+    if (key.type === "scvSymbol" && key.sym.toString() === "args") {
+      return val.type === "scvVec" ? [...(val.vec ?? [])] : undefined;
+    }
+  }
+  return undefined;
+}
+
 export function unwrapResult<T>(value: unknown): T {
   if (value && typeof value === "object" && "isErr" in value && typeof value.isErr === "function") {
     const result = value as { isErr(): boolean; unwrap(): T; unwrapErr(): unknown };

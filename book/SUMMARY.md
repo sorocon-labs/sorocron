@@ -14,6 +14,8 @@
 
 - [Dollar-cost averaging](tutorials/dca.md)
 - [A DEX limit order](tutorials/limit-order.md)
+- [Protect a contract from archival](tutorials/ttl-guardian.md)
+- [Liquidation keeper](tutorials/liquidation.md)
 - [Example contracts](examples.md)
 
 # Concepts

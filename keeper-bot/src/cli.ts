@@ -4,6 +4,7 @@
  *
  *   npm run cli -- jobs list
  *   npm run cli -- jobs create --target C... --function increment --arg u32:1 --every 1h --fee 0.1 --runs 24
+ *   npm run cli -- jobs update 7 --fee 0.2 --every 30m
  *   npm run cli -- keeper stake 100
  *   npm run cli -- keeper topup --to 100
  *   npm run cli -- jobs watch 7
@@ -37,6 +38,7 @@ import { loadJobsForList } from "./listJobs.js";
 import { OwnerWatch } from "./ownerAlerts.js";
 import { parseArgSpec, parseDaily, parseDuration, parseStatus, parseTime, parseWeekly } from "./parse.js";
 import { planTopUp } from "./topup.js";
+import { describeChanges, jobUpdate, parseUpdateOptions, type UpdateOptions } from "./jobUpdate.js";
 import { jobDetailView, jobView, keeperView, registryView, toJson } from "./views.js";
 import { describeJobEvent, jobEventJson, watchJob } from "./watch.js";
 
@@ -226,6 +228,30 @@ jobs
       { job_id: result, deposit, suggested_fee: suggestion?.suggestedStroops ?? null },
       `Created job #${result}, deposit ${xlm(deposit)}.`,
     );
+  });
+
+jobs
+  .command("update <id>")
+  .description("Change your job's fee, schedule, run limit, end, resolver, dependency or keepers, keeping its id, balance and history. Settings you leave out stay as they are")
+  .option("--fee <xlm>", "fee per run")
+  .option("--max-fee <xlm>", "let the fee rise to this when a run is late (0 for a flat fee)")
+  .option("--every <duration>", "run every interval, e.g. 15m, 1h, 1d (also turns a daily or weekly job into an interval job)")
+  .option("--runs <n>", "stop after this many runs in total (0 for no limit)")
+  .option("--end <time>", 'no runs after this time (ISO date or unix seconds), or "never"')
+  .option("--resolver <contract>", 'only run when this contract\'s should_run returns true, or "none"')
+  .option("--after <job>", 'run once after each new run of this job, or "none"')
+  .option("--keepers <addresses>", 'comma-separated keepers allowed to run it, or "any"')
+  .action(async (id: string, o: UpdateOptions) => {
+    const changes = parseUpdateOptions(o);
+    if (Object.keys(changes).length === 0) {
+      throw new Error("Nothing to update. Pass at least one of --fee, --max-fee, --every, --runs, --end, --resolver, --after or --keepers.");
+    }
+    const cron = await client(true);
+    const jobId = BigInt(id);
+    const [job, args] = await Promise.all([cron.getJob(jobId), cron.getJobArgs(jobId)]);
+    if (!job || !args) throw new Error(`Job ${id} doesn't exist (it may have been cancelled).`);
+    const { hash } = await cron.updateJob(jobId, jobUpdate(job, args, changes));
+    sent(hash, { job_id: jobId, changes }, `Updated job #${id}: ${describeChanges(changes)}.`);
   });
 
 const simple = (

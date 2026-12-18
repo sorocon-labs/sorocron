@@ -1,5 +1,6 @@
 use crate::{
-    events, Error, JobParams, JobUpdate, Schedule, SoroCron, SoroCronClient, MAX_BATCH, VERSION,
+    events, Error, JobParams, JobUpdate, Schedule, SoroCron, SoroCronClient, MAX_BATCH,
+    MAX_MIN_INTERVAL, VERSION,
 };
 use soroban_sdk::testutils::Deployer as _;
 use soroban_sdk::{
@@ -694,6 +695,61 @@ fn min_interval_boundary() {
     let mut at_min = params(&s);
     at_min.interval = INTERVAL;
     assert!(s.cron.try_create_job(&s.owner, &at_min, &100).is_ok());
+}
+
+#[test]
+fn min_interval_above_the_cap_is_refused() {
+    let s = setup();
+    s.cron.set_min_interval(&INTERVAL);
+
+    for too_long in [MAX_MIN_INTERVAL + 1, u64::MAX] {
+        assert_eq!(
+            s.cron.try_set_min_interval(&too_long),
+            Err(Ok(Error::InvalidSetting))
+        );
+        // Nothing is published for a refused value.
+        let refused = events::MinIntervalSet {
+            min_interval: too_long,
+        }
+        .to_xdr(&s.env, &s.cron.address);
+        assert!(!emitted(&s, &refused));
+    }
+    // A refused value leaves the old one, and jobs, as they were.
+    assert_eq!(s.cron.config().min_interval, INTERVAL);
+    assert!(s.cron.try_create_job(&s.owner, &params(&s), &100).is_ok());
+}
+
+#[test]
+fn min_interval_accepts_values_up_to_the_cap() {
+    let s = setup();
+    let id = s.cron.create_job(&s.owner, &params(&s), &100);
+
+    // A normal value is published and applies to new schedules.
+    s.cron.set_min_interval(&120);
+    let set = events::MinIntervalSet { min_interval: 120 }.to_xdr(&s.env, &s.cron.address);
+    assert!(emitted(&s, &set));
+    assert_eq!(s.cron.config().min_interval, 120);
+    let mut short = params(&s);
+    short.interval = 119;
+    assert_eq!(
+        s.cron.try_create_job(&s.owner, &short, &100),
+        Err(Ok(Error::IntervalTooShort))
+    );
+
+    // The cap itself is allowed, and a schedule that long still fits it.
+    s.cron.set_min_interval(&MAX_MIN_INTERVAL);
+    assert_eq!(s.cron.config().min_interval, MAX_MIN_INTERVAL);
+    let mut monthly = params(&s);
+    monthly.interval = MAX_MIN_INTERVAL;
+    assert!(s.cron.try_create_job(&s.owner, &monthly, &100).is_ok());
+
+    // An existing job keeps running whatever the minimum is.
+    advance(&s.env, INTERVAL);
+    s.cron.execute(&s.keeper, &id);
+
+    // And `0` turns the check off again.
+    s.cron.set_min_interval(&0);
+    assert!(s.cron.try_create_job(&s.owner, &params(&s), &100).is_ok());
 }
 
 #[test]

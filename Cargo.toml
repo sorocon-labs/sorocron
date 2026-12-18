@@ -22,6 +22,7 @@ members = [
     "contracts/examples/rebalance-resolver",
     "contracts/examples/nft-floor-trigger",
     "contracts/examples/limit-order",
+    "contracts/examples/liquidation-position",
     "contracts/testkit",
     "contracts/bench",
 ]
@@ -47,6 +48,7 @@ default-members = [
     "contracts/examples/rebalance-resolver",
     "contracts/examples/nft-floor-trigger",
     "contracts/examples/limit-order",
+    "contracts/examples/liquidation-position",
     "contracts/testkit",
 ]
 
