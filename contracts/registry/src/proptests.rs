@@ -417,3 +417,62 @@ proptest! {
         prop_assert!(r1 >= t1 + period);
     }
 }
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(32))]
+
+    /// `due_jobs(start, limit)` returns the exact ids in
+    /// `[start, start + limit.min(MAX_GET_JOBS_LIMIT))` for which `is_due` is true.
+    #[test]
+    fn due_jobs_matches_is_due(
+        jobs in proptest::collection::vec(
+            (0u64..120, any::<bool>(), any::<bool>(), any::<bool>()),
+            0..20,
+        ),
+        now_offset in 0u64..120,
+        registry_paused in any::<bool>(),
+        target_halted in any::<bool>(),
+        start in 0u64..25,
+        limit in 0u32..60,
+    ) {
+        use soroban_sdk::testutils::Ledger as _;
+
+        let s = crate::test::setup();
+        let resolver_false = s.env.register(crate::test::MockResolver, ());
+        let resolver_client = crate::test::MockResolverClient::new(&s.env, &resolver_false);
+        resolver_client.set_ready(&false);
+
+        for (start_offset, cancelled, paused, use_false_resolver) in jobs {
+            let mut p = crate::test::params(&s);
+            p.start_at = crate::test::START + start_offset;
+            if use_false_resolver {
+                p.resolver = Some(resolver_false.clone());
+            }
+            let id = s.cron.create_job(&s.owner, &p, &100);
+            if paused {
+                s.cron.set_job_active(&id, &false);
+            }
+            if cancelled {
+                s.cron.cancel_job(&id);
+            }
+        }
+
+        s.cron.set_paused(&registry_paused);
+        s.cron.set_target_halted(&s.target.address, &target_halted);
+        s.env.ledger().set_timestamp(crate::test::START + now_offset);
+
+        let actual = s.cron.due_jobs(&start, &limit);
+        let end = start
+            .saturating_add(limit.min(crate::MAX_GET_JOBS_LIMIT) as u64)
+            .min(s.cron.job_count());
+        let mut expected = Vec::new(&s.env);
+        let mut id = start;
+        while id < end {
+            if s.cron.is_due(&id) {
+                expected.push_back(id);
+            }
+            id += 1;
+        }
+        prop_assert_eq!(actual, expected);
+    }
+}

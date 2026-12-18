@@ -161,6 +161,13 @@ fn main() {
     cron.cancel_job(&id);
     measure(&env, "cancel_job", &mut rows);
 
+    let due_start = cron.job_count();
+    for _ in 0..50 {
+        cron.create_job(&owner, &params(&env, &target), &(FEE * 100));
+    }
+    cron.due_jobs(&due_start, &50);
+    measure(&env, "due_jobs (50 jobs, simulation)", &mut rows);
+
     println!("| Call | CPU instructions | Memory (bytes) | Entries read | Entries written | Bytes written | Est. fee (stroops) |");
     println!("|---|---:|---:|---:|---:|---:|---:|");
     for r in rows {

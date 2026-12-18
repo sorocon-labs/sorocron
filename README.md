@@ -227,7 +227,7 @@ A `stellar contract invoke` example for every registry function is in [docs/cli.
 | `propose_upgrade(wasm_hash) -> u64` / `cancel_upgrade()` | admin | Announce new registry code, or withdraw the announcement |
 | `apply_upgrade()` | admin | Install the announced code once `upgrade_delay()` has passed, keeping storage and address |
 | `set_upgrade_delay(seconds)` | admin | Lengthen the wait; never shorter than `unbonding_period + unbonding_epoch` |
-| `is_due`, `current_fee`, `assigned_keeper`, `get_job`, `get_job_state`, `get_jobs(start, limit)`, `jobs_by_owner`, `job_count`, `get_keeper`, `keeper_stats`, `active_keepers`, `is_target_halted`, `config`, `pending_admin`, `pending_job_owner`, `pending_upgrade`, `upgrade_delay`, `version` | anyone | Read-only views |
+| `is_due`, `due_jobs(start, limit)`, `current_fee`, `assigned_keeper`, `get_job`, `get_job_state`, `get_jobs(start, limit)`, `jobs_by_owner`, `job_count`, `get_keeper`, `keeper_stats`, `active_keepers`, `is_target_halted`, `config`, `pending_admin`, `pending_job_owner`, `pending_upgrade`, `upgrade_delay`, `version` | anyone | Read-only views |
 
 `JobParams`: `target`, `function`, `args`, `schedule` (`Interval`, `Daily(hour, minute)` or `Weekly(weekday, hour, minute)`, UTC), `interval` (seconds; `0` for calendar schedules), `start_at` (unix time, `0` = now), `fee_per_run`, `max_fee_per_run` (`0` = flat fee), `max_runs` (`0` = unlimited), `end_at` (unix time, `0` = never), `resolver`, `after` (a job to follow) and `keepers` (an allowlist), the last three optional.
 

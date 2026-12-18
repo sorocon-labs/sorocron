@@ -49,7 +49,7 @@ use types::KeeperRecent;
 /// Function a resolver contract must expose: `should_run(job_id: u64) -> bool`.
 pub const RESOLVER_FN: &str = "should_run";
 
-/// Hard cap on `limit` in `get_jobs`, regardless of what the caller passes.
+/// Hard cap on `limit` in `get_jobs` and `due_jobs`, regardless of what the caller passes.
 pub const MAX_GET_JOBS_LIMIT: u32 = 50;
 
 /// Maximum number of jobs in one `create_jobs` or `execute_batch` call, and
@@ -973,15 +973,31 @@ impl SoroCron {
         if config.paused || config.executor.is_none() {
             return false;
         }
-        match storage::get_job_parts(&env, job_id) {
-            Some((spec, state)) => {
-                ensure_due(&spec, &state, env.ledger().timestamp()).is_ok()
-                    && !storage::is_target_halted(&env, &spec.target)
-                    && dependency_met(&env, &spec, &state).is_ok()
-                    && resolver_allows(&env, job_id, &spec)
-            }
-            None => false,
+        job_is_due(&env, job_id, env.ledger().timestamp())
+    }
+
+    /// Ids of jobs in `[start, start + limit)` for which `is_due` is `true`.
+    // `limit` is capped at `MAX_GET_JOBS_LIMIT`.
+    pub fn due_jobs(env: Env, start: u64, limit: u32) -> Vec<u64> {
+        let mut due = Vec::new(&env);
+        let config = storage::load_config(&env);
+        if config.paused || config.executor.is_none() {
+            return due;
         }
+        let limit = limit.min(MAX_GET_JOBS_LIMIT);
+        let end = start
+            .saturating_add(limit as u64)
+            .min(storage::next_job_id(&env));
+        let now = env.ledger().timestamp();
+
+        let mut id = start;
+        while id < end {
+            if job_is_due(&env, id, now) {
+                due.push_back(id);
+            }
+            id += 1;
+        }
+        due
     }
 
     /// The fee a run would pay if executed now, including any late-run ramp.
@@ -1525,5 +1541,19 @@ fn resolver_allows(env: &Env, job_id: u64, spec: &JobSpec) -> bool {
             );
             matches!(res, Ok(Ok(true)))
         }
+    }
+}
+
+/// Checks whether a single job is due at `now`, assuming the registry is
+/// unpaused and has an executor configured.
+fn job_is_due(env: &Env, job_id: u64, now: u64) -> bool {
+    match storage::get_job_parts(env, job_id) {
+        Some((spec, state)) => {
+            ensure_due(&spec, &state, now).is_ok()
+                && !storage::is_target_halted(env, &spec.target)
+                && dependency_met(env, &spec, &state).is_ok()
+                && resolver_allows(env, job_id, &spec)
+        }
+        None => false,
     }
 }
