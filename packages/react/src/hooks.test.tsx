@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { schedule, type Job, type Keeper, type KeeperStats } from "@sorocron/sdk";
+import { schedule, type Execution, type Job, type Keeper, type KeeperStats } from "@sorocron/sdk";
 import {
   SoroCronProvider,
   useJob,
   useJobsByOwner,
   useKeeperStatus,
+  useLeaderboard,
   useNextRun,
   type SoroCronClient,
 } from "./index.js";
@@ -43,7 +44,9 @@ function fakeClient() {
     [3n, job(3n)],
   ]);
   const keepers = new Map<string, { info: Keeper; stats: KeeperStats }>();
+  const executions: Execution[] = [];
   let calls = 0;
+  let executionsError: Error | undefined;
   const client: SoroCronClient = {
     getJob: async (id) => {
       calls++;
@@ -53,12 +56,16 @@ function fakeClient() {
     jobsByOwner: async (owner) => [...jobs.values()].filter((j) => j.owner === owner).map((j) => j.id),
     getKeeper: async (k) => keepers.get(k)?.info,
     keeperStats: async (k) => keepers.get(k)?.stats,
+    recentExecutions: async () => {
+      if (executionsError) throw executionsError;
+      return executions;
+    },
     config: async () => {
       throw new Error("unused");
     },
     isDue: async () => false,
   };
-  return { client, jobs, keepers, calls: () => calls };
+  return { client, jobs, keepers, executions, setExecutionsError: (error?: Error) => (executionsError = error), calls: () => calls };
 }
 
 const wrapper =
@@ -126,6 +133,43 @@ describe("useKeeperStatus", () => {
 
     const none = renderHook(() => useKeeperStatus("GNOBODY"), { wrapper: wrapper(f.client) });
     await waitFor(() => expect(none.result.current.data).toEqual({ keeper: null, stats: null, eligible: false, withdrawableAt: undefined }));
+  });
+});
+
+describe("useLeaderboard", () => {
+  it("loads leaderboard rows", async () => {
+    const f = fakeClient();
+    f.executions.push({
+      jobId: 1n,
+      keeper: "GKEEPER",
+      success: true,
+      fee: 100n,
+      protocolFee: 10n,
+      run: 1,
+      nextRun: 0n,
+      lateness: 12n,
+      failures: 0,
+      ledger: 1,
+      closedAt: "",
+      txHash: "",
+    });
+    const { result } = renderHook(() => useLeaderboard(), { wrapper: wrapper(f.client) });
+    expect(result.current.loading).toBe(true);
+    await waitFor(() => expect(result.current.rows).toEqual([
+      { keeper: "GKEEPER", runs: 1, failedRuns: 0, earned: 90n, averageLateness: 12n },
+    ]));
+    expect(result.current.loading).toBe(false);
+    expect(result.current.error).toBeUndefined();
+  });
+
+  it("exposes recent-execution errors", async () => {
+    const f = fakeClient();
+    f.setExecutionsError(new Error("RPC unavailable"));
+    const { result } = renderHook(() => useLeaderboard(), { wrapper: wrapper(f.client) });
+    expect(result.current.loading).toBe(true);
+    await waitFor(() => expect(result.current.error?.message).toBe("RPC unavailable"));
+    expect(result.current.rows).toBeUndefined();
+    expect(result.current.loading).toBe(false);
   });
 });
 

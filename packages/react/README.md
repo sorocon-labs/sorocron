@@ -35,6 +35,7 @@ export default () => (
 | `useJobs()` | Every live job |
 | `useJobsByOwner(address)` | Jobs an account owns |
 | `useKeeperStatus(address)` | Stake, eligibility, reputation (`keeper_stats`), unbonding time |
+| `useLeaderboard(options?)` | `{ rows, loading, error, refresh }` for keeper runs and earnings; refreshes every minute by default (`{ refreshMs }` overrides it) |
 | `useRegistryConfig()` | Registry settings (refreshes every minute) |
 | `useNextRun(job)` | `{ status, secondsUntil, label, schedule }`, ticking every second |
 | `useNow()` | Unix seconds, ticking every second |
