@@ -13,6 +13,9 @@ A job is three things: a **target** call, a **schedule**, and optionally a
 **resolver** that must answer `should_run(job_id) == true`. The tables below
 use that shape.
 
+Adding a new example? Follow the
+[adding an example checklist](../../CONTRIBUTING.md#adding-an-example).
+
 ## Targets: contracts a keeper calls
 
 | Example | Calls | Shows |

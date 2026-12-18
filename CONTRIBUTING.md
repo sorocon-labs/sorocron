@@ -60,6 +60,35 @@ The other shared files:
 
 The design decisions behind this are recorded in [docs/adr/](docs/adr/README.md).
 
+## Adding an example
+
+Every example lives in `contracts/examples/<name>/` and needs a few shared
+files updated in the same PR. Use `<name>` for the directory and
+`example_<name>` for the generated snapshot and WASM size entry (hyphens become
+underscores, e.g. `auto-compound` becomes `example_auto_compound`).
+
+- [ ] **Crate and tests.** Add `contracts/examples/<name>/Cargo.toml` with
+  package `sorocron-example-<name>` (`crate-type = ["lib", "cdylib"]`) and a
+  `sorocron-testkit` dev-dependency, plus `src/lib.rs` tests using the shared
+  `testkit` harness. Run `cargo test -p sorocron-example-<name>`.
+- [ ] **Workspace member.** Add `"contracts/examples/<name>"` to both
+  `members` and `default-members` in the root `Cargo.toml`.
+- [ ] **Interface snapshot.** Build the contracts and regenerate snapshots:
+  `just build && scripts/contract-snapshots.sh` (or
+  `stellar contract build && scripts/contract-snapshots.sh`, or
+  `just snapshots`). Commit the new
+  `contracts/interfaces/example_<name>.rs`; do not edit it by hand.
+- [ ] **WASM size line.** The same `scripts/contract-snapshots.sh` run adds
+  `example_<name> <bytes>` to `contracts/wasm-sizes.txt`. Commit that line.
+- [ ] **Example README.** Add `contracts/examples/<name>/README.md` explaining
+  what the example demonstrates, its constructor or registration, and how to
+  schedule it, with a link back to `../README.md`.
+- [ ] **Examples index.** Add a row for `<name>` to the Targets or Resolvers
+  table in `contracts/examples/README.md`, linking to `<name>/README.md`.
+
+Run `just check` before opening the PR so the interface snapshot check, tests
+and WASM size budget pass.
+
 ## Development
 
 You need Rust 1.91.1 or newer with the `wasm32v1-none` target (1.93 for the
