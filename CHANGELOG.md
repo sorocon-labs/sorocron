@@ -5,6 +5,7 @@ All notable changes to SoroCron are documented here. The format follows [Keep a 
 ## [Unreleased]
 
 ### Fixed
+- **Rust keeper `--once` exits non-zero when a pass fails.** `keeper-rs --once` now exits 1 when the tick errors, for example when the RPC endpoint is down, and 0 when it succeeds, after flushing its logs, so cron jobs and Kubernetes CronJobs can detect failed passes. Long-running mode is unchanged. ([#317](https://github.com/sorocon-labs/sorocron/issues/317))
 - **Soroswap replays no longer require the yanked serde 1.0.229 release.** The test workspace now requires Kanatoko 30.1.1 or later in the 30.x series.
 - **`oracle-trigger` never fires on a stale price.** Each pushed price is stored with the ledger time, the constructor takes a `max_age` in seconds (and `set_max_age` changes it), and `should_run` returns `false` once the price is older. Before, a feed that stopped updating kept firing jobs on its last price. ([#192](https://github.com/sorocon-labs/sorocron/issues/192))
 - **`jobs list --status` rejects unknown statuses** instead of printing "No jobs." for a typo, and lists the valid ones. ([#205](https://github.com/sorocon-labs/sorocron/issues/205))

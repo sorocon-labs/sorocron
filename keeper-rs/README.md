@@ -86,6 +86,17 @@ code 0. A signal that arrives during a tick lets the tick finish first, so
 give the keeper a stop timeout longer than a tick: Docker's `--stop-timeout`
 or Kubernetes' `terminationGracePeriodSeconds`.
 
+Exit codes:
+
+- `0`: a `--once` tick succeeded, or a long-running keeper stopped on
+  Ctrl+C/SIGTERM.
+- `1`: a `--once` tick failed (for example, every RPC endpoint was down), or
+  startup failed (bad configuration, unreadable registry config, or metrics
+  port in use).
+
+A `--once` pass writes its logs before returning the status, so cron, CI and
+Kubernetes CronJobs can treat a non-zero exit as a failed pass.
+
 ## Compared with the TypeScript keeper
 
 | | TypeScript (`keeper-bot`) | Rust (`keeper-rs`) |
