@@ -1,6 +1,6 @@
 # Issues
 
-Seventy-six scoped issues across the seven SoroCron modules, tagged **trivial**, **medium** or **high** by implementation effort, not by importance.
+A hundred and twenty-six scoped issues across the seven SoroCron modules, tagged **trivial**, **medium** or **high** by implementation effort, not by importance.
 
 Every issue names the files and functions involved, says what to change, and lists acceptance criteria a reviewer can check, including tests. They come from reading the code: where an issue says a value is hardcoded or a feature is missing in one keeper, that is a real line in this repository.
 
@@ -8,18 +8,18 @@ Every issue names the files and functions involved, says what to change, and lis
 
 | Module | Issues | trivial | medium | high |
 |---|---|---|---|---|
-| `module:contracts`: registry, executor, TTL Guardian | 10 | 6 | 3 | 1 |
-| `module:examples`: example contracts and tutorials | 11 | 7 | 3 | 1 |
-| `module:keeper`: TypeScript keeper, CLI and Rust keeper | 12 | 6 | 5 | 1 |
-| `module:sdk`: TypeScript SDK and React hooks | 10 | 7 | 3 | 0 |
-| `module:app`: web dashboard | 12 | 7 | 4 | 1 |
-| `module:deploy`: running keepers in production | 10 | 7 | 2 | 1 |
-| `module:devx`: CI, scripts, docs site | 11 | 7 | 3 | 1 |
-| **Total** | **76** | **47** | **23** | **6** |
+| `module:contracts`: registry, executor, TTL Guardian | 16 | 9 | 6 | 1 |
+| `module:examples`: example contracts and tutorials | 19 | 12 | 6 | 1 |
+| `module:keeper`: TypeScript keeper, CLI and Rust keeper | 20 | 12 | 7 | 1 |
+| `module:sdk`: TypeScript SDK and React hooks | 17 | 12 | 5 | 0 |
+| `module:app`: web dashboard | 20 | 10 | 8 | 2 |
+| `module:deploy`: running keepers in production | 16 | 10 | 5 | 1 |
+| `module:devx`: CI, scripts, docs site | 18 | 13 | 4 | 1 |
+| **Total** | **126** | **78** | **41** | **7** |
 
 ## Where to start
 
-These touch one or two files and have an obvious finished state (`good first issue`): [#186](https://github.com/sorocon-labs/sorocron/issues/186), [#187](https://github.com/sorocon-labs/sorocron/issues/187), [#194](https://github.com/sorocon-labs/sorocron/issues/194), [#201](https://github.com/sorocon-labs/sorocron/issues/201), [#203](https://github.com/sorocon-labs/sorocron/issues/203), [#205](https://github.com/sorocon-labs/sorocron/issues/205), [#217](https://github.com/sorocon-labs/sorocron/issues/217), [#223](https://github.com/sorocon-labs/sorocron/issues/223), [#230](https://github.com/sorocon-labs/sorocron/issues/230), [#232](https://github.com/sorocon-labs/sorocron/issues/232), [#238](https://github.com/sorocon-labs/sorocron/issues/238), [#240](https://github.com/sorocon-labs/sorocron/issues/240), [#248](https://github.com/sorocon-labs/sorocron/issues/248), [#251](https://github.com/sorocon-labs/sorocron/issues/251).
+These touch one or two files and have an obvious finished state (`good first issue`): [#186](https://github.com/sorocon-labs/sorocron/issues/186), [#187](https://github.com/sorocon-labs/sorocron/issues/187), [#194](https://github.com/sorocon-labs/sorocron/issues/194), [#201](https://github.com/sorocon-labs/sorocron/issues/201), [#203](https://github.com/sorocon-labs/sorocron/issues/203), [#205](https://github.com/sorocon-labs/sorocron/issues/205), [#217](https://github.com/sorocon-labs/sorocron/issues/217), [#223](https://github.com/sorocon-labs/sorocron/issues/223), [#230](https://github.com/sorocon-labs/sorocron/issues/230), [#232](https://github.com/sorocon-labs/sorocron/issues/232), [#238](https://github.com/sorocon-labs/sorocron/issues/238), [#240](https://github.com/sorocon-labs/sorocron/issues/240), [#248](https://github.com/sorocon-labs/sorocron/issues/248), [#251](https://github.com/sorocon-labs/sorocron/issues/251), [#303](https://github.com/sorocon-labs/sorocron/issues/303), [#304](https://github.com/sorocon-labs/sorocron/issues/304), [#309](https://github.com/sorocon-labs/sorocron/issues/309), [#312](https://github.com/sorocon-labs/sorocron/issues/312), [#317](https://github.com/sorocon-labs/sorocron/issues/317), [#318](https://github.com/sorocon-labs/sorocron/issues/318), [#319](https://github.com/sorocon-labs/sorocron/issues/319), [#320](https://github.com/sorocon-labs/sorocron/issues/320), [#325](https://github.com/sorocon-labs/sorocron/issues/325), [#326](https://github.com/sorocon-labs/sorocron/issues/326), [#332](https://github.com/sorocon-labs/sorocron/issues/332), [#333](https://github.com/sorocon-labs/sorocron/issues/333), [#340](https://github.com/sorocon-labs/sorocron/issues/340), [#346](https://github.com/sorocon-labs/sorocron/issues/346), [#347](https://github.com/sorocon-labs/sorocron/issues/347), [#348](https://github.com/sorocon-labs/sorocron/issues/348).
 
 Comment on an issue to ask for it, then wait until a maintainer assigns it to you before you start. Pull requests for an issue that is not assigned to their author are closed without review. Issues marked **Overlaps** touch the same code as another issue: agree on who does what on the issue first.
 
@@ -43,6 +43,13 @@ Paths: `contracts/registry`, `contracts/executor`, `contracts/ttl-guardian`, `co
   `storage::remove_job` in `contracts/registry/src/storage.rs` calls `remove_pending_owner`, so cancelling a job withdraws any `propose_job_owner` offer.
 - **[#187](https://github.com/sorocon-labs/sorocron/issues/187) Executor: test that a failing target's error reaches the registry** (enhancement, good first issue)
   `contracts/executor/src/lib.rs` has three tests: it stores the registry, forwards a call, and rejects other callers.
+- **[#303](https://github.com/sorocon-labs/sorocron/issues/303) TTL Guardian: refuse an empty `extend_many`** (enhancement, good first issue)
+  `extend_many` in `contracts/ttl-guardian/src/lib.rs` accepts an empty `contracts` list, so a misconfigured job pays a keeper every run for a call that extends nothing.
+  Overlaps: #183.
+- **[#304](https://github.com/sorocon-labs/sorocron/issues/304) Registry: test `withdraw_stakes` with an empty list, too many keepers and repeats** (enhancement, good first issue)
+  `withdraw_stakes` refuses an empty list or more than `MAX_BATCH` keepers and pays 0 for repeats, but no test covers any of these.
+- **[#305](https://github.com/sorocon-labs/sorocron/issues/305) Registry: test resolvers that return the wrong type or panic** (enhancement)
+  Only a resolver without `should_run` is tested; one that returns a non-bool, panics or takes other arguments is not.
 
 ### medium
 
@@ -54,6 +61,13 @@ Paths: `contracts/registry`, `contracts/executor`, `contracts/ttl-guardian`, `co
 - **[#190](https://github.com/sorocon-labs/sorocron/issues/190) Bench: fail CI when a registry call gets more expensive** (enhancement)
   `contracts/bench/src/main.rs` measures CPU, memory and read/write bytes per call and `docs/costs.md` quotes the numbers, but nothing compares them over time.
   Overlaps: #255.
+- **[#306](https://github.com/sorocon-labs/sorocron/issues/306) TTL Guardian: keep its own instance and code from being archived** (enhancement)
+  `extend_one` extends the target contract but never the guardian itself, so the job that protects everything else stops once the guardian is archived.
+- **[#307](https://github.com/sorocon-labs/sorocron/issues/307) testkit: builders for calendar, resolver and follow-on jobs** (enhancement)
+  `Harness::params` only builds `Schedule::Interval` jobs, so tests that need a daily, weekly, resolver-gated or `after` job set the fields by hand.
+- **[#308](https://github.com/sorocon-labs/sorocron/issues/308) Bench: measure `update_job`, `create_jobs`, `withdraw_job_balance`, a resolver run and a full batch** (enhancement)
+  `contracts/bench` measures stake, create, fund, is_due, execute, a 5-job batch and cancel, but not the next most common calls or the 20-job limits.
+  Overlaps: #190.
 
 ### high
 
@@ -82,6 +96,17 @@ Paths: `contracts/examples`, `integration-tests`, `docs/tutorials`
   The README shows the guardian's job parameters in a code block, but there is no step-by-step tutorial like `docs/tutorials/dca.md`.
 - **[#201](https://github.com/sorocon-labs/sorocron/issues/201) timelock-resolver: test a proposal exactly at the window edges** (enhancement, good first issue)
   `contracts/examples/timelock-resolver/src/lib.rs` has three tests, none at the exact first and last second of the execution window, which is where off-by-one bugs live.
+- **[#309](https://github.com/sorocon-labs/sorocron/issues/309) liquidation-position: README and a line in the examples index** (enhancement, good first issue)
+  Every example has a README and an entry in `contracts/examples/README.md` except `liquidation-position`.
+- **[#310](https://github.com/sorocon-labs/sorocron/issues/310) payroll: publish an event for each pay run** (enhancement)
+  `pay()` moves tokens to every recipient but publishes no event, so nobody can see when payroll ran or how much went out without decoding token transfers.
+- **[#311](https://github.com/sorocon-labs/sorocron/issues/311) liquidation-position: publish events when a position opens and is liquidated** (enhancement)
+  `open()` and `liquidate()` publish nothing, so there is no on-chain record of the prices and health factor that triggered a liquidation.
+- **[#312](https://github.com/sorocon-labs/sorocron/issues/312) oracle-trigger: test it through a real job** (enhancement, good first issue)
+  oracle-trigger's tests call the contract directly; none schedules a job with it as the resolver, as #195 did for counter.
+- **[#313](https://github.com/sorocon-labs/sorocron/issues/313) flag-resolver: test it through a real job** (enhancement)
+  flag-resolver's tests call `should_run` directly; none checks the registry runs a job only while the flag is set.
+  Overlaps: #193.
 
 ### medium
 
@@ -91,6 +116,13 @@ Paths: `contracts/examples`, `integration-tests`, `docs/tutorials`
   `CONTRIBUTING.md` also names batch payments, and none of the 14 examples pays several recipients in one run.
 - **[#199](https://github.com/sorocon-labs/sorocron/issues/199) Soroswap replays for the subscription example** (enhancement)
   `integration-tests/soroswap` replays only `dca` and `limit-order` against real router WASM.
+- **[#314](https://github.com/sorocon-labs/sorocron/issues/314) payroll: test a full 20-recipient payroll through the registry** (enhancement)
+  Tests check that 21 recipients are refused, but none runs `pay` with the maximum 20 to show the transfers fit in one keeper transaction.
+- **[#315](https://github.com/sorocon-labs/sorocron/issues/315) vesting: the README schedules a resolver that never says yes** (bug)
+  The vesting README makes the contract its job's resolver, but it only has `should_run_for(beneficiary)`, not `should_run(job_id)`, so the job is never due.
+  Overlaps: #194.
+- **[#316](https://github.com/sorocon-labs/sorocron/issues/316) Tutorial: chain two jobs with `after`** (enhancement)
+  No tutorial covers the registry's `after` link; auto-compound's harvest and compound jobs are the natural walk-through.
 
 ### high
 
@@ -117,6 +149,20 @@ Paths: `keeper-bot`, `keeper-rs`
   The TypeScript keeper warns when the keeper's or a channel's XLM drops below `MIN_BALANCE_XLM` (`keeper-bot/src/balance.ts`).
 - **[#214](https://github.com/sorocon-labs/sorocron/issues/214) Keeper: log the tick summary as one structured line** (enhancement)
   `keeper-bot/src/tick.ts` reports outcomes through several log calls; `keeper-rs` prints a one-line summary.
+- **[#317](https://github.com/sorocon-labs/sorocron/issues/317) Rust keeper: exit non-zero when a `--once` pass fails** (bug, good first issue)
+  With `--once`, a failed tick is logged and the process still exits 0, so cron and CI can't tell a failed pass from a good one.
+  Overlaps: #318.
+- **[#318](https://github.com/sorocon-labs/sorocron/issues/318) TypeScript keeper: exit non-zero when a `--once` pass fails** (bug, good first issue)
+  `npm run keeper -- --once` exits 0 even when the tick threw, though the file header recommends it for CI and cron.
+  Overlaps: #317.
+- **[#319](https://github.com/sorocon-labs/sorocron/issues/319) Rust keeper: refuse unknown flags and add `--help`** (enhancement, good first issue)
+  `keeper-rs` only looks for `--dry-run` and `--once`, so a typo like `--dryrun` silently starts a keeper that sends real transactions.
+- **[#320](https://github.com/sorocon-labs/sorocron/issues/320) Rust keeper: refuse an unparsable `POLL_INTERVAL_MS`** (bug, good first issue)
+  `keeper-rs` falls back to 10 seconds when `POLL_INTERVAL_MS` doesn't parse, while the TypeScript keeper stops with an error.
+- **[#321](https://github.com/sorocon-labs/sorocron/issues/321) TypeScript keeper: a readable error for a bad `MIN_PROFIT_STROOPS`** (bug)
+  `MIN_PROFIT_STROOPS` goes straight into `BigInt(...)`, so `0.5` or `1e6` crashes the keeper with "Cannot convert 0.5 to a BigInt" and no variable name.
+- **[#322](https://github.com/sorocon-labs/sorocron/issues/322) CLI: `keeper settle` with more than 20 addresses** (bug)
+  `keeper settle <addresses...>` sends every address in one `withdraw_stakes` call, which the registry refuses above `MAX_BATCH` (20).
 
 ### medium
 
@@ -131,6 +177,11 @@ Paths: `keeper-bot`, `keeper-rs`
   `keeper-bot/src/alerts.ts` posts low balance, low stake, RPC down and failing sends to `ALERT_WEBHOOK_URL` in Discord, Slack or generic format.
 - **[#211](https://github.com/sorocon-labs/sorocron/issues/211) Rust keeper: channel accounts** (enhancement)
   `CHANNEL_SECRET_KEYS` lets the TypeScript keeper (`keeper-bot/src/channels.ts`) send several batches at once.
+- **[#323](https://github.com/sorocon-labs/sorocron/issues/323) Keepers: export stake and unbonding state as metrics** (enhancement)
+  Neither keeper exports its stake or unbonding state, so operators can't alert when the keeper falls below `min_stake` and stops being eligible.
+  Overlaps: #342.
+- **[#324](https://github.com/sorocon-labs/sorocron/issues/324) CLI: `jobs create --dry-run`** (enhancement)
+  `jobs create` always signs and sends; there is no way to see the job, the deposit and the simulated cost before the deposit is locked.
 
 ### high
 
@@ -160,6 +211,19 @@ Paths: `packages/sdk`, `packages/react`
   `suggestFee` and `FeeEstimateError` are exported from `packages/sdk/src/fees.ts` and used by the New Job form, but `packages/sdk/README.md` does not mention them.
 - **[#224](https://github.com/sorocon-labs/sorocron/issues/224) SDK: typed decoders for TTL Guardian events** (enhancement)
   `packages/sdk/src/registryEvents.ts` decodes registry events only.
+- **[#325](https://github.com/sorocon-labs/sorocron/issues/325) SDK: `pendingAdmin()`** (enhancement, good first issue)
+  The registry has a `pending_admin` view, but `SoroCron` has no method for it.
+  Overlaps: #220.
+- **[#326](https://github.com/sorocon-labs/sorocron/issues/326) SDK: `parseAmount` refuses `.5`** (bug, good first issue)
+  `parseAmount(".5")` throws "Not an amount", and the dashboard uses it for its fee and amount fields.
+- **[#327](https://github.com/sorocon-labs/sorocron/issues/327) SDK: check batch sizes before simulating `createJobs` and `withdrawStakes`** (enhancement)
+  `createJobs` and `withdrawStakes` send whatever they are given, so an empty list, more than 20 items or mismatched deposits only fail in simulation.
+  Overlaps: #184.
+- **[#328](https://github.com/sorocon-labs/sorocron/issues/328) SDK: `jobsOf(owner)` returns the owner's jobs** (enhancement)
+  `jobsByOwner` returns ids only, so the CLI and dashboard either fetch every job and filter, or loop over `getJob` themselves.
+  Overlaps: #188.
+- **[#329](https://github.com/sorocon-labs/sorocron/issues/329) SDK: `ttlGuardianArgs` for `extend_many`** (enhancement)
+  `ttlGuardianArgs` builds arguments for `extend` on one contract; there is no helper for `extend_many`, which covers up to 20 contracts in one job.
 
 ### medium
 
@@ -170,6 +234,11 @@ Paths: `packages/sdk`, `packages/react`
 - **[#222](https://github.com/sorocon-labs/sorocron/issues/222) SDK: read a job's run history** (enhancement)
   `recentExecutions` in `packages/sdk/src/client.ts` reads `JobExecuted` events for all jobs; the Keeper page calls it with `limit: 10_000` and filters.
   Overlaps: #227.
+- **[#330](https://github.com/sorocon-labs/sorocron/issues/330) SDK: `recentExecutions` drops recent runs on a busy registry** (bug)
+  `recentExecutions` reads one page of every registry event and filters to `job_executed` on the client, so the limit is spent on other events and later pages are never read.
+- **[#331](https://github.com/sorocon-labs/sorocron/issues/331) React: `useLeaderboard` hook** (enhancement)
+  The Keeper page builds the leaderboard in its own `useEffect`; `@sorocron/react` has no hook for executions or the leaderboard.
+  Overlaps: #330.
 
 ---
 
@@ -193,6 +262,13 @@ Paths: `app`
   When assigned windows are on, only `assigned_keeper(job_id)` may run a job for `grace_period` seconds.
 - **[#234](https://github.com/sorocon-labs/sorocron/issues/234) Dashboard: pause polling while the tab is hidden** (enhancement)
   `app/src/state/registry.tsx` refreshes every `REFRESH_MS` with `setInterval` even in a background tab, spending RPC calls nobody sees.
+- **[#332](https://github.com/sorocon-labs/sorocron/issues/332) Registry page: show the treasury, fee token and stake token** (enhancement, good first issue)
+  The Registry page lists the admin, executor and limits but not `treasury`, `fee_token` or `stake_token`.
+  Overlaps: #231.
+- **[#333](https://github.com/sorocon-labs/sorocron/issues/333) Dashboard: a tab title for each page** (enhancement, good first issue)
+  Every page keeps the tab title "SoroCron" from `index.html`, so several open tabs and history entries look the same.
+- **[#334](https://github.com/sorocon-labs/sorocron/issues/334) Dashboard: an error boundary** (enhancement)
+  There is no error boundary in `app/src`, so a render error on one page blanks the whole dashboard.
 
 ### medium
 
@@ -207,11 +283,25 @@ Paths: `app`
   Overlaps: #222.
 - **[#235](https://github.com/sorocon-labs/sorocron/issues/235) Dashboard: export my jobs as CSV** (enhancement)
   Owners with many jobs (the dashboard lists them under My jobs) have no way to take their jobs into a spreadsheet for accounting.
+- **[#335](https://github.com/sorocon-labs/sorocron/issues/335) Dashboard: stop loading every job on every poll** (enhancement)
+  Each refresh in `app/src/state/registry.tsx` calls `allJobs()`, every page of every job, even when the user is only looking at their own jobs or the Keeper page.
+  Overlaps: #234, #328.
+- **[#336](https://github.com/sorocon-labs/sorocron/issues/336) Jobs page: page through long job lists** (enhancement)
+  `JobTable` renders every job in one table, so on a registry with thousands of jobs the Jobs page builds and refreshes thousands of rows at once.
+  Overlaps: #230.
+- **[#337](https://github.com/sorocon-labs/sorocron/issues/337) Tests for the Keeper page** (enhancement)
+  `app/src/pages/Keeper.tsx` has no tests, so its status badge, buttons and stake, unbond and withdraw dialogs are unchecked.
+  Overlaps: #230, #231.
+- **[#338](https://github.com/sorocon-labs/sorocron/issues/338) Keeper page: settle finished unbondings for other keepers** (enhancement)
+  Anyone can pay out keepers whose unbonding has finished, and the CLI has `keeper settle`, but the dashboard only withdraws the connected account's own stake.
 
 ### high
 
 - **[#236](https://github.com/sorocon-labs/sorocron/issues/236) Dashboard: create several jobs in one transaction** (enhancement)
   The registry's `create_jobs` registers up to 20 jobs with one transfer, and the SDK has `createJobs`, but `NewJob.tsx` creates one job at a time.
+- **[#339](https://github.com/sorocon-labs/sorocron/issues/339) Dashboard: wallets other than Freighter** (enhancement)
+  The dashboard only talks to Freighter (`@stellar/freighter-api`), so xBull, Albedo, Lobstr and other wallet users can't create or manage jobs.
+  Overlaps: #225.
 
 ---
 
@@ -236,6 +326,15 @@ Paths: `deploy`, `deployments`, `keeper-bot/Dockerfile`
 - **[#245](https://github.com/sorocon-labs/sorocron/issues/245) Release workflow: publish the Rust keeper image too** (enhancement)
   The `image` job in `.github/workflows/release.yml` pushes only `ghcr.io/<owner>/sorocron-keeper` from `keeper-bot/Dockerfile`.
   Overlaps: #239.
+- **[#340](https://github.com/sorocon-labs/sorocron/issues/340) Helm chart: pod annotations, labels and extra environment** (enhancement, good first issue)
+  `values.yaml` has no `podAnnotations`, `podLabels` or `extraEnv`, so operators can't add Vault, service-mesh or one-off settings without forking the chart.
+  Overlaps: #241, #246.
+- **[#341](https://github.com/sorocon-labs/sorocron/issues/341) Alert rules: due jobs that nobody executes** (enhancement)
+  No alert fires when a keeper keeps finding due jobs but executes none of them, which is how jobs quietly stall.
+  Overlaps: #242.
+- **[#342](https://github.com/sorocon-labs/sorocron/issues/342) Alert rules: keeper stake below the minimum or unbonding** (enhancement)
+  Once keepers export their stake, alert when it falls below `min_stake` or the keeper starts unbonding, since either stops it earning.
+  Overlaps: #323.
 
 ### medium
 
@@ -243,6 +342,15 @@ Paths: `deploy`, `deployments`, `keeper-bot/Dockerfile`
   CI runs `promtool check rules` on `deploy/prometheus/alerts.yml`, which only checks syntax.
 - **[#243](https://github.com/sorocon-labs/sorocron/issues/243) Docker Compose: local network, deploy and keeper in one command** (enhancement)
   `keeper-bot/docker-compose.yml` runs a keeper against an existing network.
+- **[#343](https://github.com/sorocon-labs/sorocron/issues/343) Helm chart and Kubernetes manifest: a NetworkPolicy** (enhancement)
+  The keeper holds a signing key and only needs DNS and HTTPS out, plus metrics scrapes in, but nothing restricts its traffic.
+  Overlaps: #238.
+- **[#344](https://github.com/sorocon-labs/sorocron/issues/344) Helm chart: an optional PrometheusRule with the keeper alerts** (enhancement)
+  The chart creates a ServiceMonitor but not the alert rules, so Prometheus Operator users copy `deploy/prometheus/alerts.yml` by hand and it drifts.
+  Overlaps: #242.
+- **[#345](https://github.com/sorocon-labs/sorocron/issues/345) Helm chart: ship the Grafana dashboard for the sidecar** (enhancement)
+  `deploy/grafana/sorocron-keeper.json` has to be imported by hand; the chart could render it as a ConfigMap that Grafana's dashboard sidecar loads.
+  Overlaps: #344, #244.
 
 ### high
 
@@ -271,6 +379,19 @@ Paths: `.github`, `scripts`, `book`, `docs`, `justfile`
   `Cargo.toml` has no `rust-version`, and CI uses `stable` only, so contributors on older toolchains get confusing errors.
 - **[#253](https://github.com/sorocon-labs/sorocron/issues/253) CI: `cargo deny` for licenses and sources** (enhancement)
   `security.yml` runs `cargo audit` for advisories, but nothing checks dependency licenses against MIT compatibility or that crates come from crates.io only.
+- **[#346](https://github.com/sorocon-labs/sorocron/issues/346) Dependabot: the Rust keeper and Soroswap test lockfiles** (enhancement, good first issue)
+  Dependabot's cargo entry only scans `/`, but `keeper-rs` and `integration-tests/soroswap` have their own `Cargo.lock`, so their dependencies never get update PRs.
+- **[#347](https://github.com/sorocon-labs/sorocron/issues/347) CI: cancel superseded runs** (enhancement, good first issue)
+  `ci.yml` has no `concurrency` group, so every push to a PR leaves the previous run's contract builds, e2e network and Docker build running to the end.
+- **[#348](https://github.com/sorocon-labs/sorocron/issues/348) contract-snapshots.sh: check the Stellar CLI version first** (enhancement, good first issue)
+  With a Stellar CLI older than 30, `scripts/contract-snapshots.sh` fails with "xdr value max length exceeded" instead of saying which version it needs.
+- **[#349](https://github.com/sorocon-labs/sorocron/issues/349) CONTRIBUTING: a checklist for adding an example contract** (enhancement)
+  Recent example PRs landed without a README, an index entry or an interface snapshot and broke `main`; `CONTRIBUTING.md` doesn't list what a new example needs.
+- **[#350](https://github.com/sorocon-labs/sorocron/issues/350) CI: check every example has a README and an index entry** (enhancement)
+  Nothing in CI notices an example without a README or a line in `contracts/examples/README.md`, and liquidation-position shows it happens.
+  Overlaps: #309.
+- **[#351](https://github.com/sorocon-labs/sorocron/issues/351) A pre-commit hook for formatting and spelling** (enhancement)
+  CI checks `cargo fmt`, `typos` and snapshots, but nothing runs them before a commit; unformatted example code reached `main` twice.
 
 ### medium
 
@@ -280,6 +401,8 @@ Paths: `.github`, `scripts`, `book`, `docs`, `justfile`
   The coverage job reports a percentage and a badge but never fails, so coverage can fall without anyone noticing.
 - **[#256](https://github.com/sorocon-labs/sorocron/issues/256) TypeScript coverage report** (enhancement)
   Contract coverage is reported in CI; the SDK, React hooks, keeper and app have no coverage at all.
+- **[#352](https://github.com/sorocon-labs/sorocron/issues/352) ESLint and Prettier for the TypeScript packages** (enhancement)
+  The SDK, React hooks, keeper and dashboard are type-checked but never linted or format-checked; the repository has no ESLint or Prettier config.
 
 ### high
 
