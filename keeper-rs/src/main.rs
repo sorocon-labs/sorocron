@@ -405,7 +405,7 @@ impl Shutdown {
 }
 
 #[tokio::main]
-async fn main() {
+async fn main() -> std::process::ExitCode {
     let args: Vec<String> = std::env::args().collect();
     let config = match Config::from_env(&args) {
         Ok(c) => c,
@@ -510,6 +510,7 @@ async fn main() {
     let mut fees = new_fees();
     // The endpoint `registry` talks to; probes may choose another.
     let mut connected = endpoints.active();
+    let mut tick_failed = false;
     loop {
         if failover {
             endpoints::probe(&mut endpoints, &clients, endpoints::PROBE_TIMEOUT).await;
@@ -562,6 +563,7 @@ async fn main() {
                 ));
             }
             Err(e) => {
+                tick_failed = true;
                 endpoints.record_failure(connected);
                 metrics.inc(
                     "sorocron_keeper_tick_errors_total",
@@ -585,6 +587,18 @@ async fn main() {
                 break;
             }
         }
+    }
+    once_exit_code(once, tick_failed)
+}
+
+/// A `--once` pass reports whether its tick failed; long-running mode exits 0
+/// after a normal stop. Returning from `main` lets the standard streams flush
+/// before the status is reported.
+fn once_exit_code(once: bool, tick_failed: bool) -> std::process::ExitCode {
+    if once && tick_failed {
+        std::process::ExitCode::FAILURE
+    } else {
+        std::process::ExitCode::SUCCESS
     }
 }
 
@@ -687,5 +701,17 @@ mod tests {
         assert_eq!(parsed["time"], "2024-02-29T12:34:56.789Z");
         assert_eq!(parsed["level"], "error");
         assert_eq!(parsed["msg"], "failed: \"rpc\"\nretry");
+    }
+
+    #[test]
+    fn once_reports_a_failed_tick() {
+        assert_eq!(once_exit_code(true, true), std::process::ExitCode::FAILURE);
+        assert_eq!(once_exit_code(true, false), std::process::ExitCode::SUCCESS);
+        // Long-running mode exits normally even after a failed tick.
+        assert_eq!(once_exit_code(false, true), std::process::ExitCode::SUCCESS);
+        assert_eq!(
+            once_exit_code(false, false),
+            std::process::ExitCode::SUCCESS
+        );
     }
 }
