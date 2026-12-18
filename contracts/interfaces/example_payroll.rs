@@ -4,14 +4,10 @@
 #[soroban_sdk::contractargs(name = "Args")]
 #[soroban_sdk::contractclient(name = "Client")]
 pub trait Contract {
-    fn last_paid(env: soroban_sdk::Env) -> Option<u64>;
     fn pay(env: soroban_sdk::Env) -> Result<u32, Error>;
     fn period(env: soroban_sdk::Env) -> u64;
+    fn last_paid(env: soroban_sdk::Env) -> Option<u64>;
     fn recipients(env: soroban_sdk::Env) -> soroban_sdk::Vec<Recipient>;
-    fn set_recipients(
-        env: soroban_sdk::Env,
-        recipients: soroban_sdk::Vec<Recipient>,
-    ) -> Result<(), Error>;
     fn should_run(env: soroban_sdk::Env, job_id: u64) -> bool;
     fn __constructor(
         env: soroban_sdk::Env,
@@ -19,15 +15,17 @@ pub trait Contract {
         token: soroban_sdk::Address,
         period: u64,
     );
+    fn set_recipients(
+        env: soroban_sdk::Env,
+        recipients: soroban_sdk::Vec<Recipient>,
+    ) -> Result<(), Error>;
 }
-
 #[soroban_sdk::contracttype]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct Recipient {
     pub address: soroban_sdk::Address,
     pub amount: i128,
 }
-
 #[soroban_sdk::contracterror]
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub enum Error {
@@ -37,3 +35,4 @@ pub enum Error {
     InsufficientBalance = 4,
     InvalidAmount = 5,
 }
+
