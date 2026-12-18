@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
-import { formatAmount, formatDuration, jobStatus, leaderboard, type Job, type LeaderboardRow } from "@sorocron/sdk";
+import { useState } from "react";
+import { formatAmount, formatDuration, jobStatus, type Job } from "@sorocron/sdk";
+import { SoroCronProvider, useLeaderboard } from "@sorocron/react";
 import { Icon } from "../components/Icon";
 import { Address, Badge, Button, Card, Empty, Facts, PageHeader, Skeleton, Stat, relative } from "../components/ui";
 import { AmountModal, ConfirmModal } from "../modals";
@@ -237,31 +238,28 @@ export function Keeper() {
  * a week on testnet), from `JobExecuted` receipts.
  */
 function Leaderboard({ account }: { account?: string }) {
-  const { cron, updatedAt } = useRegistry();
-  const [rows, setRows] = useState<LeaderboardRow[]>();
-  const [error, setError] = useState<string>();
+  const { cron } = useRegistry();
+  if (!cron) {
+    return (
+      <Card title="Leaderboard" className="span-3" action={<span className="card-note">Last 7 days</span>}>
+        <Skeleton rows={3} height={40} />
+      </Card>
+    );
+  }
+  return (
+    <SoroCronProvider client={cron}>
+      <LeaderboardRows account={account} />
+    </SoroCronProvider>
+  );
+}
 
-  useEffect(() => {
-    if (!cron) return;
-    let cancelled = false;
-    cron
-      .recentExecutions({ startLedger: 1, limit: 10_000 })
-      .then((executions) => {
-        if (cancelled) return;
-        setRows(leaderboard(executions));
-        setError(undefined);
-      })
-      .catch((err) => !cancelled && setError(describe(err)));
-    return () => {
-      cancelled = true;
-    };
-  }, [cron, updatedAt]);
-
+function LeaderboardRows({ account }: { account?: string }) {
+  const { rows, error } = useLeaderboard();
   return (
     <Card title="Leaderboard" className="span-3" action={<span className="card-note">Last 7 days</span>}>
       {error ? (
         <Empty icon="alert" title="Couldn't load executions">
-          {error}
+          {describe(error)}
         </Empty>
       ) : rows === undefined ? (
         <Skeleton rows={3} height={40} />

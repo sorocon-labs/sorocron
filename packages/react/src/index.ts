@@ -4,6 +4,7 @@ export {
   useJobs,
   useJobsByOwner,
   useKeeperStatus,
+  useLeaderboard,
   useNextRun,
   useNow,
   usePolled,

@@ -3,11 +3,13 @@ import {
   describeSchedule,
   formatDuration,
   jobStatus,
+  leaderboard,
   type Config,
   type Job,
   type JobStatus,
   type Keeper,
   type KeeperStats,
+  type LeaderboardRow,
 } from "@sorocron/sdk";
 import { useSoroCron, type SoroCronClient } from "./context.js";
 
@@ -130,6 +132,21 @@ export function useKeeperStatus(keeper: string | undefined, refreshMs?: number):
 /** The registry's configuration. */
 export function useRegistryConfig(refreshMs?: number): Polled<Config> {
   return usePolled((c) => c.config(), [], refreshMs ?? 60_000);
+}
+
+/** Keeper runs and earnings from the recent execution events. */
+export function useLeaderboard(options: { refreshMs?: number } = {}): {
+  rows: LeaderboardRow[] | undefined;
+  loading: boolean;
+  error: Error | undefined;
+  refresh: () => void;
+} {
+  const { data: rows, loading, error, refresh } = usePolled(
+    async (c) => leaderboard(await c.recentExecutions({ startLedger: 1, limit: 10_000 })),
+    [],
+    options.refreshMs ?? 60_000,
+  );
+  return { rows, loading, error, refresh };
 }
 
 /** Unix seconds, updated every second. */

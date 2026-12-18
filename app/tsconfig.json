@@ -11,7 +11,8 @@
     "allowImportingTsExtensions": false,
     "types": ["vite/client"],
     "paths": {
-      "@sorocron/sdk": ["../packages/sdk/src/index.ts"]
+      "@sorocron/sdk": ["../packages/sdk/src/index.ts"],
+      "@sorocron/react": ["../packages/react/src/index.ts"]
     }
   },
   "include": ["src"]

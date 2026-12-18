@@ -7,7 +7,7 @@ import { SoroCron, type ConnectOptions, type NetworkConfig } from "@sorocron/sdk
  */
 export type SoroCronClient = Pick<
   SoroCron,
-  "getJob" | "allJobs" | "jobsByOwner" | "getKeeper" | "keeperStats" | "config" | "isDue"
+  "getJob" | "allJobs" | "jobsByOwner" | "getKeeper" | "keeperStats" | "config" | "isDue" | "recentExecutions"
 >;
 
 interface ContextValue {
