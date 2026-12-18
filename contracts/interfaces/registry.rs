@@ -10,6 +10,7 @@ pub trait Contract {
         amount: i128,
     ) -> Result<i128, Error>;
     fn config(env: soroban_sdk::Env) -> Config;
+    fn limits(env: soroban_sdk::Env) -> Limits;
     fn is_due(env: soroban_sdk::Env, job_id: u64) -> bool;
     fn execute(
         env: soroban_sdk::Env,
@@ -76,6 +77,12 @@ pub trait Contract {
     fn jobs_by_owner(
         env: soroban_sdk::Env,
         owner: soroban_sdk::Address,
+    ) -> soroban_sdk::Vec<u64>;
+    fn jobs_by_owner_page(
+        env: soroban_sdk::Env,
+        owner: soroban_sdk::Address,
+        start: u32,
+        limit: u32,
     ) -> soroban_sdk::Vec<u64>;
     fn pending_admin(env: soroban_sdk::Env) -> Option<soroban_sdk::Address>;
     fn propose_admin(env: soroban_sdk::Env, new_admin: soroban_sdk::Address);
@@ -254,6 +261,17 @@ pub struct PendingUpgrade {
     pub available_at: u64,
     pub proposed_at: u64,
     pub wasm_hash: soroban_sdk::BytesN<32>,
+}
+#[soroban_sdk::contracttype]
+#[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
+pub struct Limits {
+    pub max_active_keepers: u32,
+    pub max_batch: u32,
+    pub max_bps: u32,
+    pub max_get_jobs_limit: u32,
+    pub max_grace_period: u64,
+    pub max_job_keepers: u32,
+    pub max_unbonding_epoch: u64,
 }
 #[soroban_sdk::contracttype]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]

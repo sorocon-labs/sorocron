@@ -29,12 +29,18 @@ pub enum Error {
     TooManyContracts = 2,
 }
 
+/// A request to extend a contract's instance and code TTL.
+///
+/// The host only extends TTL when it is below `threshold`; this event records
+/// the requested threshold and target, not whether an extension occurred.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TtlExtended {
     #[topic]
     pub contract: Address,
+    /// Requested minimum TTL, in ledgers.
     pub threshold: u32,
+    /// Requested target TTL, in ledgers, capped at the network maximum.
     pub extend_to: u32,
 }
 
@@ -43,9 +49,10 @@ pub struct TtlGuardian;
 
 #[contractimpl]
 impl TtlGuardian {
-    /// If `contract`'s instance or code TTL is below `threshold` ledgers,
-    /// extends it to `extend_to` ledgers. `extend_to` is capped at the
-    /// network's maximum TTL. Returns the `extend_to` that was applied.
+    /// Requests that `contract`'s instance and code TTL be extended to
+    /// `extend_to` ledgers when below `threshold`. The host only extends when
+    /// the TTL is below `threshold`; `extend_to` is capped at the network's
+    /// maximum TTL. Returns the requested target, not an applied extension.
     pub fn extend(
         env: Env,
         contract: Address,
@@ -55,10 +62,11 @@ impl TtlGuardian {
         extend_one(&env, contract, threshold, extend_to)
     }
 
-    /// Like `extend`, but for several contracts in one call. Every contract
-    /// gets the same `threshold`/`extend_to`. Bounded to `MAX_EXTEND_MANY`
-    /// contracts so one job can't grow unboundedly expensive.
-    /// Returns the `extend_to` applied to each, in the same order.
+    /// Like `extend`, but requests the same `threshold`/`extend_to` for
+    /// several contracts in one call. The host only extends a contract when
+    /// its TTL is below `threshold`. Bounded to `MAX_EXTEND_MANY` contracts so
+    /// one job can't grow unboundedly expensive. Returns the requested target
+    /// for each contract, in the same order.
     pub fn extend_many(
         env: Env,
         contracts: Vec<Address>,
@@ -68,11 +76,11 @@ impl TtlGuardian {
         if contracts.len() > MAX_EXTEND_MANY {
             return Err(Error::TooManyContracts);
         }
-        let mut applied = Vec::new(&env);
+        let mut requested = Vec::new(&env);
         for contract in contracts.iter() {
-            applied.push_back(extend_one(&env, contract, threshold, extend_to)?);
+            requested.push_back(extend_one(&env, contract, threshold, extend_to)?);
         }
-        Ok(applied)
+        Ok(requested)
     }
 }
 
@@ -98,7 +106,7 @@ mod test {
     use super::{Error, TtlGuardian, TtlGuardianClient};
     use soroban_sdk::{
         contract, contractimpl,
-        testutils::{Deployer as _, Ledger},
+        testutils::{Deployer as _, Events as _, Ledger},
         Address, Env,
     };
 
@@ -136,6 +144,14 @@ mod test {
 
         guardian.extend(&dummy, &(before / 2), &(before + 10_000));
         assert_eq!(env.deployer().get_contract_instance_ttl(&dummy), before);
+        assert_eq!(
+            env.events()
+                .all()
+                .filter_by_contract(&guardian.address)
+                .events()
+                .len(),
+            1
+        );
     }
 
     #[test]

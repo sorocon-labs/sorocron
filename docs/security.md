@@ -106,7 +106,7 @@ Policy:
 - **Admin trust:** the admin can pause the registry, halt targets, change `min_stake`, set the protocol fee (capped at 10%), assigned windows (at most a day), unbonding epochs (at most 30 days) and the minimum job interval (at most 30 days), connect the executor once and announce upgrades. The admin cannot move escrowed funds except through an upgrade, and an upgrade can't run until users have had time to withdraw. Handover uses a two-step `propose_admin` / `accept_admin` flow.
 - **Rotation size:** at most 64 keepers take part in assigned windows; others can still run any job after its window.
 - **Keeper costs for jobs paid in other tokens.** When fees aren't in XLM the keeper can't compare them with the network cost, so it relies on `MAX_COST_PER_JOB_STROOPS` instead of a profit check.
-- **An owner's job list grows with every job.** `jobs_by_owner` is one entry per owner; an owner with thousands of live jobs makes their own `create_job` and `cancel_job` more expensive. It can't be grown by anyone else.
+- **An owner's job list grows with every job.** `jobs_by_owner` is one entry per owner; an owner with thousands of live jobs makes their own `create_job` and `cancel_job` more expensive. `jobs_by_owner_page` caps each returned page, but the list remains one growing storage entry. It can't be grown by anyone else.
 - **Missed windows are a signal, not proof.** An owner can still make a job unprofitable or expensive to run, which keepers skip, and a miss is then recorded. Don't judge a keeper on misses alone.
 - **Recent reputation** (`recent_lateness`, `recent_miss_bps`) is a moving average where each run counts for 1/8, not an exact window, and misses are weighed against executions of any job, not only the keeper's assigned runs.
 

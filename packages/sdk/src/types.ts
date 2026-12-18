@@ -1,6 +1,6 @@
 /**
  * TypeScript mirrors of the registry's contract types
- * (contracts/registry/src/types.rs, interface v4). u64 and i128 map to
+ * (contracts/registry/src/types.rs, interface v6). u64 and i128 map to
  * bigint, u32 to number, Address to its strkey string, Option<T> to
  * `T | null | undefined`, and contract enums to `{ tag, values }`.
  */
@@ -29,6 +29,17 @@ export interface Config {
   /** Unused since v5: missed windows are never slashed. Always 0 on v5 registries. */
   slash_bps: number;
   unbonding_epoch: bigint;
+}
+
+/** Protocol caps returned by `limits()` (registry interface v6+). */
+export interface Limits {
+  max_get_jobs_limit: number;
+  max_batch: number;
+  max_job_keepers: number;
+  max_active_keepers: number;
+  max_grace_period: bigint;
+  max_unbonding_epoch: bigint;
+  max_bps: number;
 }
 
 export interface JobParams {
