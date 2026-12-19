@@ -22,6 +22,7 @@ pub trait Contract {
 pub enum Error {
     InvalidTtl = 1,
     TooManyContracts = 2,
+    DuplicateContract = 3,
 }
 #[soroban_sdk::contractevent(topics = ["ttl_extended"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
@@ -31,4 +32,3 @@ pub struct TtlExtended {
     pub threshold: u32,
     pub extend_to: u32,
 }
-
