@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
-import { formatAmount, jobStatus, type Job } from "@sorocron/sdk";
+import { PAGE_SIZE, formatAmount, jobStatus, type Job } from "@sorocron/sdk";
 import { Icon } from "../components/Icon";
 import { JobTable } from "../components/JobTable";
 import { Button, Card, Empty, PageHeader, Segmented, Skeleton, Stat } from "../components/ui";
-import { Link, navigate } from "../router";
+import { Link, navigate, useRoute } from "../router";
 import { useNow, useRegistry } from "../state/registry";
 import { useWallet } from "../state/wallet";
 
@@ -35,13 +35,47 @@ function useFiltered(jobs: Job[], now: bigint, filter: Filter, query: string) {
   }, [jobs, now, filter, query]);
 }
 
-function JobBrowser({ jobs, loading, emptyAction }: { jobs: Job[]; loading: boolean; emptyAction?: React.ReactNode }) {
+function JobBrowser({
+  jobs,
+  loading,
+  emptyAction,
+  routeName,
+}: {
+  jobs: Job[];
+  loading: boolean;
+  emptyAction?: React.ReactNode;
+  routeName: "jobs" | "my-jobs";
+}) {
   const { account } = useWallet();
   const now = useNow();
+  const route = useRoute();
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const visible = useFiltered(jobs, now, filter, query);
   const count = (f: Filter) => jobs.filter((j) => MATCH[f](jobStatus(j, now))).length;
+
+  const urlPage = route.name === routeName ? (route.page ?? 1) : 1;
+  const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const page = Math.min(urlPage, totalPages);
+  const startIndex = (page - 1) * PAGE_SIZE;
+  const pageJobs = visible.slice(startIndex, startIndex + PAGE_SIZE);
+
+  const goTo = (nextPage: number) => {
+    const clamped = Math.max(1, Math.min(nextPage, totalPages));
+    navigate(clamped > 1 ? { name: routeName, page: clamped } : { name: routeName });
+  };
+
+  const changeFilter = (next: Filter) => {
+    if (next === filter) return;
+    setFilter(next);
+    if (urlPage > 1) navigate({ name: routeName });
+  };
+
+  const changeQuery = (next: string) => {
+    if (next === query) return;
+    setQuery(next);
+    if (urlPage > 1) navigate({ name: routeName });
+  };
 
   return (
     <section className="card card-flush">
@@ -49,7 +83,7 @@ function JobBrowser({ jobs, loading, emptyAction }: { jobs: Job[]; loading: bool
         <Segmented
           label="Filter jobs"
           value={filter}
-          onChange={setFilter}
+          onChange={changeFilter}
           options={[
             { value: "all", label: "All", count: jobs.length },
             { value: "due", label: "Due", count: count("due") },
@@ -65,7 +99,7 @@ function JobBrowser({ jobs, loading, emptyAction }: { jobs: Job[]; loading: bool
             placeholder="Search id, function or address"
             aria-label="Search jobs"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => changeQuery(e.target.value)}
             spellCheck={false}
             autoComplete="off"
           />
@@ -86,7 +120,25 @@ function JobBrowser({ jobs, loading, emptyAction }: { jobs: Job[]; loading: bool
           </Empty>
         )
       ) : (
-        <JobTable jobs={visible} now={now} account={account} />
+        <>
+          <JobTable jobs={pageJobs} now={now} account={account} />
+          {totalPages > 1 && (
+            <nav className="pagination" aria-label="Pagination">
+              <span className="pagination-summary">
+                Showing {(startIndex + 1).toLocaleString()}–{(startIndex + pageJobs.length).toLocaleString()} of {visible.length.toLocaleString()}
+              </span>
+              <div className="pagination-controls">
+                <Button size="sm" icon="chevronLeft" disabled={page <= 1} onClick={() => goTo(page - 1)}>
+                  Previous
+                </Button>
+                <Button size="sm" disabled={page >= totalPages} onClick={() => goTo(page + 1)}>
+                  Next
+                  <Icon name="chevronRight" size={16} />
+                </Button>
+              </div>
+            </nav>
+          )}
+        </>
       )}
     </section>
   );
@@ -106,7 +158,7 @@ export function Jobs() {
           </Button>
         }
       />
-      <JobBrowser jobs={jobs} loading={loading} />
+      <JobBrowser jobs={jobs} loading={loading} routeName="jobs" />
     </>
   );
 }
@@ -165,7 +217,7 @@ export function MyJobs() {
             <Stat label="Escrowed" value={`${formatAmount(escrow)} XLM`} />
             <Stat label="Need attention" value={attention} hint="Out of funds or expired" />
           </div>
-          <JobBrowser jobs={mine} loading={loading} emptyAction={newJob} />
+          <JobBrowser jobs={mine} loading={loading} emptyAction={newJob} routeName="my-jobs" />
         </>
       )}
     </>
