@@ -344,6 +344,37 @@ jobs:
             echo "::error::ALERT_COOLDOWN_MS isn't rendered in full"
             exit 1
           }
+          if grep -q "annotations:" default.yaml; then
+            echo "::error::Empty podAnnotations rendered an annotations block"
+            exit 1
+          fi
+      - name: Pod annotations, labels and extra env render when set
+        run: |
+          cat > pod-extras.yaml <<'EOF'
+          podAnnotations:
+            vault.hashicorp.com/agent-inject: "true"
+          podLabels:
+            team: platform
+          extraEnv:
+            - name: CUSTOM_FLAG
+              value: "yes"
+          extraEnvFrom:
+            - configMapRef:
+                name: keeper-extra
+          EOF
+          helm template keeper deploy/helm/sorocron-keeper -f pod-extras.yaml > extras.yaml
+          for expected in \
+            'vault.hashicorp.com/agent-inject: "true"' \
+            'team: platform' \
+            'name: CUSTOM_FLAG' \
+            'value: "yes"' \
+            'configMapRef:' \
+            'name: keeper-extra'; do
+            grep -qF "$expected" extras.yaml || {
+              echo "::error::Expected $expected"
+              exit 1
+            }
+          done
       - name: Every setting can be set from values
         run: |
           cat > settings.yaml <<'EOF'
