@@ -162,6 +162,8 @@ try {
 
 `parseContractError(anything)` does the same for errors you catch yourself.
 
+A test reads the contract's `errors.rs` and fails if `ERRORS` is missing a code or has a name or number the contract doesn't.
+
 ## Arguments
 
 A job's `args` are stored as raw Soroban values, so their types must match the target function exactly. Use `arg.u32`, `arg.u64`, `arg.i128`, `arg.address`, `arg.symbol`, `arg.string`, `arg.bool`, `arg.bytes`, or `parseArg(type, text)` for user input.

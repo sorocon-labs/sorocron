@@ -1,4 +1,6 @@
+/// <reference types="node" />
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import { nativeToScVal, scValToNative, xdr } from "@stellar/stellar-sdk";
 import {
   ERRORS,
@@ -124,6 +126,16 @@ describe("errors", () => {
   it("covers every registry error code without gaps", () => {
     const codes = Object.keys(ERRORS).map(Number);
     expect(codes).toEqual(Array.from({ length: codes.length }, (_, i) => i + 1));
+  });
+
+  it("matches the registry's error codes in errors.rs (#218)", () => {
+    const src = readFileSync(new URL("../../../contracts/registry/src/errors.rs", import.meta.url), "utf8");
+    const body = /pub enum Error \{([\s\S]*?)\}/.exec(src.replace(/\/\/.*$/gm, ""))?.[1];
+    expect(body, "pub enum Error not found in errors.rs").toBeDefined();
+    const contract = Object.fromEntries([...body!.matchAll(/\b(\w+)\s*=\s*(\d+)/g)].map(([, name, code]) => [Number(code), name]));
+    expect(Object.keys(contract).length).toBeGreaterThanOrEqual(35);
+    const sdk = Object.fromEntries(Object.entries(ERRORS).map(([code, [name]]) => [Number(code), name]));
+    expect(sdk, "ERRORS in packages/sdk/src/errors.ts differs from contracts/registry/src/errors.rs").toEqual(contract);
   });
 
   it("parses numeric diagnostics and names", () => {
