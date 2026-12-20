@@ -27,6 +27,8 @@ pub enum Error {
     InvalidTtl = 1,
     /// `contracts` passed to `extend_many` is longer than `MAX_EXTEND_MANY`.
     TooManyContracts = 2,
+    /// The same contract address appears more than once in `extend_many`.
+    DuplicateContract = 3,
 }
 
 /// A request to extend a contract's instance and code TTL.
@@ -75,6 +77,19 @@ impl TtlGuardian {
     ) -> Result<Vec<u32>, Error> {
         if contracts.len() > MAX_EXTEND_MANY {
             return Err(Error::TooManyContracts);
+        }
+        let len = contracts.len();
+        let mut i = 0;
+        while i < len {
+            let a = contracts.get(i).unwrap();
+            let mut j = i + 1;
+            while j < len {
+                if contracts.get(j).unwrap() == a {
+                    return Err(Error::DuplicateContract);
+                }
+                j += 1;
+            }
+            i += 1;
         }
         let mut requested = Vec::new(&env);
         for contract in contracts.iter() {
@@ -195,6 +210,18 @@ mod test {
         assert_eq!(
             guardian.try_extend_many(&contracts, &1_000, &1_000),
             Err(Ok(Error::TooManyContracts))
+        );
+    }
+
+    #[test]
+    fn extend_many_rejects_duplicate_contracts() {
+        let (env, dummy, guardian) = setup();
+        let other = env.register(Dummy, ());
+        let contracts = soroban_sdk::vec![&env, dummy.clone(), other, dummy];
+
+        assert_eq!(
+            guardian.try_extend_many(&contracts, &1_000, &1_000),
+            Err(Ok(Error::DuplicateContract))
         );
     }
 
