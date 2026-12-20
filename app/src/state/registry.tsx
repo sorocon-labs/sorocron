@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { SoroCron, TESTNET, type Config, type Job, type Keeper, type KeeperStats, type PendingUpgrade } from "@sorocron/sdk";
+import { SoroCron, type Config, type Job, type Keeper, type KeeperStats, type PendingUpgrade } from "@sorocron/sdk";
 import { signTransaction } from "@stellar/freighter-api";
+import { networkKey, useNetwork } from "./network";
 
-export const NETWORK = TESTNET;
 export const REPO_URL = "https://github.com/sorocon-labs/sorocron";
 /** The documentation site, published with the app by .github/workflows/pages.yml. */
 export const DOCS_URL = "https://sorocon-labs.github.io/sorocron/docs/";
@@ -36,9 +36,12 @@ const RegistryContext = createContext<RegistryState | null>(null);
 
 /**
  * One connection and one polling loop for the whole app, so every page sees
- * the same snapshot and refreshes together after a transaction.
+ * the same snapshot and refreshes together after a transaction. Switching
+ * network (#225) drops everything loaded and connects to the new registry.
  */
 export function RegistryProvider({ account, children }: { account?: string; children: ReactNode }) {
+  const { network } = useNetwork();
+  const key = networkKey(network);
   const [cron, setCron] = useState<SoroCron>();
   const [config, setConfig] = useState<Config>();
   const [version, setVersion] = useState<number>();
@@ -51,12 +54,41 @@ export function RegistryProvider({ account, children }: { account?: string; chil
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [updatedAt, setUpdatedAt] = useState<number>();
-  const inFlight = useRef(false);
+  // The client a refresh is running for, so one never overlaps another for
+  // the same registry, and one started before a switch is dropped.
+  const inFlight = useRef<SoroCron>(undefined);
+  const current = useRef<SoroCron>(undefined);
+
+  // Another network is another registry: nothing loaded from the last one applies.
+  useEffect(() => {
+    current.current = undefined;
+    setCron(undefined);
+    setConfig(undefined);
+    setVersion(undefined);
+    setJobs([]);
+    setKeeper(undefined);
+    setKeeperStats(undefined);
+    setPendingUpgrade(undefined);
+    setUpgradeDelay(undefined);
+    setHandovers(new Map());
+    setUpdatedAt(undefined);
+    setError(undefined);
+    setLoading(true);
+  }, [key]);
 
   useEffect(() => {
     let cancelled = false;
-    SoroCron.connect({ network: NETWORK, publicKey: account, signTransaction: account ? signTransaction : undefined })
-      .then((client) => !cancelled && setCron(client))
+    if (!network.contracts.registry) {
+      // Nothing to connect to; the shell explains why (the network's `problem`).
+      setLoading(false);
+      return;
+    }
+    SoroCron.connect({ network, publicKey: account, signTransaction: account ? signTransaction : undefined })
+      .then((client) => {
+        if (cancelled) return;
+        current.current = client;
+        setCron(client);
+      })
       .catch((err) => {
         if (cancelled) return;
         setError(describe(err));
@@ -65,11 +97,14 @@ export function RegistryProvider({ account, children }: { account?: string; chil
     return () => {
       cancelled = true;
     };
-  }, [account]);
+    // `key` stands for the network's passphrase, RPC and registry.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [account, key]);
 
   const refresh = useCallback(async () => {
-    if (!cron || inFlight.current) return;
-    inFlight.current = true;
+    if (!cron || inFlight.current === cron) return;
+    inFlight.current = cron;
+    const stale = () => current.current !== cron;
     try {
       const [nextConfig, nextJobs, nextVersion, nextKeeper, nextStats] = await Promise.all([
         cron.config(),
@@ -87,6 +122,7 @@ export function RegistryProvider({ account, children }: { account?: string; chil
           Promise.all(owned.map(async (j) => [j.id, await cron.pendingJobOwner(j.id).catch(() => undefined)] as const)),
           account ? cron.handoversTo(account).catch(() => [] as bigint[]) : Promise.resolve([] as bigint[]),
         ]);
+        if (stale()) return;
         const next = new Map<bigint, string>();
         for (const [id, to] of outgoing) if (to) next.set(id, to);
         for (const id of incoming) next.set(id, account!);
@@ -94,6 +130,7 @@ export function RegistryProvider({ account, children }: { account?: string; chil
         setUpgradeDelay(delay);
         setHandovers(next);
       }
+      if (stale()) return;
       setConfig(nextConfig);
       setJobs(nextJobs);
       setVersion(nextVersion);
@@ -102,10 +139,10 @@ export function RegistryProvider({ account, children }: { account?: string; chil
       setError(undefined);
       setUpdatedAt(Date.now());
     } catch (err) {
-      setError(describe(err));
+      if (!stale()) setError(describe(err));
     } finally {
-      inFlight.current = false;
-      setLoading(false);
+      if (inFlight.current === cron) inFlight.current = undefined;
+      if (!stale()) setLoading(false);
     }
   }, [cron, account]);
 

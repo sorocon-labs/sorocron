@@ -7,8 +7,9 @@ import { AmountModal, ConfirmModal, TransferModal } from "../modals";
 import { Link, navigate } from "../router";
 import { useNow, useRegistry } from "../state/registry";
 import { useWallet } from "../state/wallet";
+import { EditJobModal } from "./EditJob";
 
-type Dialog = "fund" | "withdraw" | "pause" | "cancel" | "manage" | "transfer" | "withdraw-offer" | "accept" | null;
+type Dialog = "fund" | "withdraw" | "pause" | "cancel" | "manage" | "transfer" | "withdraw-offer" | "accept" | "edit" | null;
 
 export function JobDetail({ id }: { id: bigint }) {
   const { jobs, loading, cron, handovers } = useRegistry();
@@ -79,6 +80,9 @@ export function JobDetail({ id }: { id: bigint }) {
             </Button>
             {isOwner && (
               <>
+                <Button icon="edit" onClick={() => setDialog("edit")}>
+                  Edit
+                </Button>
                 <Button icon="arrowLeft" onClick={() => setDialog("withdraw")} disabled={job.balance === 0n}>
                   Withdraw
                 </Button>
@@ -209,6 +213,15 @@ export function JobDetail({ id }: { id: bigint }) {
 
       <Modal open={dialog === "manage"} onClose={() => setDialog(null)} title={`Manage job #${job.id}`} sheet>
         <div className="sheet-section sheet-links">
+          <button type="button" className="sheet-row" onClick={() => setDialog("edit")}>
+            <span className="choice-icon">
+              <Icon name="edit" size={17} />
+            </span>
+            <span className="sheet-row-text">
+              <strong>Edit job</strong>
+              <small>Change its fee, schedule, limits or resolver</small>
+            </span>
+          </button>
           <button type="button" className="sheet-row" disabled={job.balance === 0n} onClick={() => setDialog("withdraw")}>
             <span className="choice-icon">
               <Icon name="arrowLeft" size={17} />
@@ -250,6 +263,7 @@ export function JobDetail({ id }: { id: bigint }) {
 
       {cron && (
         <>
+          {isOwner && <EditJobModal open={dialog === "edit"} onClose={() => setDialog(null)} job={job} />}
           <AmountModal
             open={dialog === "fund"}
             onClose={() => setDialog(null)}
