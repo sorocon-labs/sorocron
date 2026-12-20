@@ -18,7 +18,9 @@
 //! one per channel account, while the keeper signs only its authorization.
 //! Every few ticks it checks the keeper's and channels' XLM balances, and
 //! with `ALERT_WEBHOOK_URL` it posts the TypeScript keeper's alerts
-//! (`alerts`).
+//! (`alerts`). It restores archived state a batch needs when that costs at
+//! most `MAX_RESTORE_FEE_STROOPS`, and with `TOPUP_STAKE_TO_XLM` it stakes
+//! back up to that amount before each tick (`topup`); a dry run does neither.
 
 mod alerts;
 mod config;
@@ -26,9 +28,10 @@ mod endpoints;
 mod fees;
 mod metrics;
 mod registry;
+mod topup;
 mod tx;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -39,9 +42,10 @@ use endpoints::{endpoint_label, Endpoints};
 use fees::{is_fee_related, FeeStrategy};
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use metrics::Metrics;
-use registry::{batches, halves, BatchOutcome, Registry, Standing};
+use registry::{batches, halves, BatchOutcome, Registry, RestorePlan, Standing};
 use serde_json::json;
 use stellar_rpc_client::Client;
+use topup::{format_xlm, plan_top_up, TopUp};
 
 /// Balances (and, with alerts on, the keeper's stake) are checked on the
 /// first tick and then every this many ticks.
@@ -188,6 +192,9 @@ struct TickSummary {
     earned: i128,
     /// Due jobs set aside after stopping their batch (counted in `skipped` too).
     quarantined: u64,
+    /// Archived-state restores sent, and their resource fees in stroops.
+    restores: u64,
+    restore_fees: i128,
 }
 
 /// Jobs set aside for a while after stopping their batch on their own (a
@@ -238,6 +245,9 @@ async fn tick(
     summary.skipped = summary.quarantined;
 
     let mut queue: VecDeque<Vec<u64>> = batches(&due, batch_size).into();
+    // Batches already restored this tick: a second restore request means the
+    // restore didn't help, so the batch isn't restored again.
+    let mut restored: HashSet<Vec<u64>> = HashSet::new();
     let mut free: Vec<&SigningKey> = sources.iter().rev().collect();
     let mut running = FuturesUnordered::new();
     loop {
@@ -256,12 +266,50 @@ async fn tick(
                 (source, batch, outcome)
             });
         }
-        let Some((source, batch, outcome)) = running.next().await else {
+        let Some((source, batch, mut outcome)) = running.next().await else {
             break;
         };
         free.push(source);
         let label = format!("jobs {}", join(&batch));
         let size = batch.len() as u64;
+        // Archived state: restore it when that's allowed and simulate the
+        // batch again, or treat the batch like any other that can't run.
+        // The restore goes out from the batch's own source, which gets no
+        // other batch until this one is handled.
+        if let Ok(BatchOutcome::NeedsRestore(restore)) = &outcome {
+            let restore = restore.clone();
+            let plan = if restored.contains(&batch) {
+                RestorePlan::Refuse(format!(
+                    "archived state still needs a restore (~{} stroops) after restoring it",
+                    restore.fee
+                ))
+            } else {
+                registry.plan_restore(restore.fee)
+            };
+            match plan {
+                RestorePlan::Refuse(reason) => outcome = Ok(BatchOutcome::JobProblem(reason)),
+                RestorePlan::DryRun(reason) => outcome = Ok(BatchOutcome::Skipped(reason)),
+                RestorePlan::Send => match registry.restore(source, &restore, fees.current()).await
+                {
+                    Ok(hash) => {
+                        summary.restores += 1;
+                        summary.restore_fees += i128::from(restore.fee);
+                        logger.info(format!(
+                            "{label}: restored archived state for ~{} stroops {hash}",
+                            restore.fee
+                        ));
+                        restored.insert(batch.clone());
+                        queue.push_front(batch);
+                        continue;
+                    }
+                    // As in the TypeScript keeper: the jobs never ran, so
+                    // they count as skipped, and the next tick tries again.
+                    Err(err) => {
+                        outcome = Ok(BatchOutcome::Skipped(format!("restore failed: {err}")))
+                    }
+                },
+            }
+        }
         match outcome {
             // Find the job: retry the batch's jobs one by one.
             Ok(BatchOutcome::JobProblem(_)) if batch.len() > 1 => {
@@ -320,6 +368,14 @@ async fn tick(
                 };
                 logger.warn(format!("{label}: send failed ({err}){raised}"));
             }
+            // Handled above; only reachable if that changes.
+            Ok(BatchOutcome::NeedsRestore(restore)) => {
+                summary.skipped += size;
+                logger.info(format!(
+                    "{label}: skipped (needs a restore, ~{} stroops)",
+                    restore.fee
+                ));
+            }
             Err(err) => {
                 summary.failed += size;
                 logger.warn(format!("{label}: failed ({err})"));
@@ -327,6 +383,30 @@ async fn tick(
         }
     }
     Ok(summary)
+}
+
+/// Stakes up to `TOPUP_STAKE_TO_XLM` whenever the keeper holds less, as the
+/// TypeScript keeper does. A failure is logged and never stops the keeper;
+/// while unbonding nothing is staked, since the registry would refuse it.
+async fn top_up_stake(registry: &Registry, target: i128, inclusion_fee: u32, logger: Logger) {
+    let keeper = match registry.get_keeper().await {
+        Ok(keeper) => keeper,
+        Err(err) => {
+            logger.warn(format!("stake top-up failed: {err}"));
+            return;
+        }
+    };
+    let TopUp::Stake(amount) = plan_top_up(keeper.as_ref(), target) else {
+        return;
+    };
+    match registry.stake(amount, inclusion_fee).await {
+        Ok(stake) => logger.info(format!(
+            "topped up stake by {} XLM to {} XLM",
+            format_xlm(amount),
+            format_xlm(stake)
+        )),
+        Err(err) => logger.warn(format!("stake top-up failed: {err}")),
+    }
 }
 
 fn join(ids: &[u64]) -> String {
@@ -385,6 +465,18 @@ fn record(metrics: &Metrics, s: &TickSummary, duration: Duration) {
         "Fees earned from executed jobs",
         &[],
         s.earned as f64,
+    );
+    metrics.inc(
+        "sorocron_keeper_restores_total",
+        "Archived-state restores sent before executing",
+        &[],
+        s.restores as f64,
+    );
+    metrics.inc(
+        "sorocron_keeper_restore_fees_stroops_total",
+        "Resource fees of archived-state restores",
+        &[],
+        s.restore_fees as f64,
     );
 }
 
@@ -685,6 +777,7 @@ async fn main() -> std::process::ExitCode {
         config.alert_cooldown_ms,
         format!("keeper {}… on {network}", &keeper[..6]),
     );
+    let top_up_stake_to = config.top_up_stake_to;
     let (fixed_fee, fee_percentile, max_inclusion_fee) = (
         config.inclusion_fee,
         config.fee_percentile,
@@ -823,6 +916,9 @@ async fn main() -> std::process::ExitCode {
             }
         }
         ticks += 1;
+        if top_up_stake_to > 0 && !dry_run {
+            top_up_stake(&registry, top_up_stake_to, fees.current(), logger).await;
+        }
 
         let started = Instant::now();
         match tick(
@@ -1011,6 +1107,8 @@ mod tests {
             failed: 1,
             earned: 30,
             quarantined: 0,
+            restores: 0,
+            restore_fees: 0,
         }
     }
 
@@ -1171,6 +1269,24 @@ mod tests {
             all.message,
             "every RPC endpoint is failing (4 ticks in a row)"
         );
+    }
+
+    #[test]
+    fn exports_restores_with_the_typescript_names() {
+        let metrics = Metrics::default();
+        let summary = TickSummary {
+            restores: 2,
+            restore_fees: 9_000,
+            ..TickSummary::default()
+        };
+        record(&metrics, &summary, Duration::from_millis(5));
+        let text = metrics.render();
+        for line in [
+            "sorocron_keeper_restores_total 2\n",
+            "sorocron_keeper_restore_fees_stroops_total 9000\n",
+        ] {
+            assert!(text.contains(line), "{line} missing from\n{text}");
+        }
     }
 
     #[test]
