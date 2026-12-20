@@ -1,14 +1,19 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { schedule, type Execution, type Job, type Keeper, type KeeperStats } from "@sorocron/sdk";
+import { schedule, type Execution, type Job, type JobParams, type Keeper, type KeeperStats } from "@sorocron/sdk";
 import {
   SoroCronProvider,
+  useCancelJob,
+  useCreateJob,
+  useFundJob,
   useJob,
+  useJobExecutions,
   useJobsByOwner,
   useKeeperStatus,
   useLeaderboard,
   useNextRun,
+  useSetJobActive,
   type SoroCronClient,
 } from "./index.js";
 
@@ -170,6 +175,169 @@ describe("useLeaderboard", () => {
     await waitFor(() => expect(result.current.error?.message).toBe("RPC unavailable"));
     expect(result.current.rows).toBeUndefined();
     expect(result.current.loading).toBe(false);
+  });
+});
+
+function execution(jobId: bigint, run: number): Execution {
+  return {
+    jobId,
+    keeper: "GKEEPER",
+    success: true,
+    fee: 100n,
+    protocolFee: 10n,
+    run,
+    nextRun: 0n,
+    lateness: 0n,
+    failures: 0,
+    ledger: run,
+    closedAt: "",
+    txHash: `tx${jobId}-${run}`,
+  };
+}
+
+describe("useJobExecutions", () => {
+  it("loads one job's runs", async () => {
+    const f = fakeClient();
+    const runs = [execution(1n, 2), execution(1n, 1)];
+    const jobExecutions = vi.fn(async (id: bigint) => (id === 1n ? runs : []));
+    const client: SoroCronClient = { ...f.client, jobExecutions };
+    const { result } = renderHook(() => useJobExecutions(1n, { limit: 5 }), { wrapper: wrapper(client) });
+    await waitFor(() => expect(result.current.data).toEqual(runs));
+    expect(jobExecutions).toHaveBeenCalledWith(1n, { startLedger: undefined, limit: 5, pageSize: undefined });
+  });
+
+  it("does nothing without an id and explains a client without jobExecutions", async () => {
+    const f = fakeClient();
+    const idle = renderHook(() => useJobExecutions(undefined), { wrapper: wrapper(f.client) });
+    await new Promise((r) => setTimeout(r, 60));
+    expect(idle.result.current).toMatchObject({ data: undefined, error: undefined });
+
+    const missing = renderHook(() => useJobExecutions(1n), { wrapper: wrapper(f.client) });
+    await waitFor(() => expect(missing.result.current.error?.message).toMatch(/no jobExecutions/));
+  });
+});
+
+describe("transaction hooks", () => {
+  it("funds a job and reloads polled hooks right away", async () => {
+    const f = fakeClient();
+    let release!: () => void;
+    const fundJob = vi.fn(async (id: bigint, amount: bigint) => {
+      await new Promise<void>((resolve) => (release = resolve));
+      const current = f.jobs.get(id)!;
+      const balance = current.balance + amount;
+      f.jobs.set(id, { ...current, balance });
+      return { hash: "hash-fund", result: balance };
+    });
+    const client: SoroCronClient = { ...f.client, fundJob };
+    // useJob polls once a minute here, so only the transaction can reload it in time.
+    const { result } = renderHook(() => ({ job: useJob(1n, 60_000), fund: useFundJob() }), {
+      wrapper: wrapper(client),
+    });
+    await waitFor(() => expect(result.current.job.data?.balance).toBe(100n));
+
+    let sent!: Promise<unknown>;
+    act(() => {
+      sent = result.current.fund.run(1n, 25n);
+    });
+    await waitFor(() => expect(result.current.fund.pending).toBe(true));
+    await waitFor(() => expect(fundJob).toHaveBeenCalledWith(1n, 25n));
+    await act(async () => {
+      release();
+      expect(await sent).toEqual({ hash: "hash-fund", result: 125n });
+    });
+    expect(result.current.fund).toMatchObject({ pending: false, error: undefined, hash: "hash-fund", result: 125n });
+    await waitFor(() => expect(result.current.job.data?.balance).toBe(125n));
+  });
+
+  it("creates, pauses and cancels jobs", async () => {
+    const f = fakeClient();
+    const client: SoroCronClient = {
+      ...f.client,
+      createJob: async (_params, deposit) => {
+        f.jobs.set(4n, job(4n, { balance: deposit }));
+        return { hash: "hash-create", result: 4n };
+      },
+      setJobActive: async (id, active) => {
+        f.jobs.set(id, { ...f.jobs.get(id)!, active });
+        return { hash: "hash-pause", result: undefined };
+      },
+      cancelJob: async (id) => {
+        const refund = f.jobs.get(id)!.balance;
+        f.jobs.delete(id);
+        return { hash: "hash-cancel", result: refund };
+      },
+    };
+    const { result } = renderHook(
+      () => ({
+        jobs: useJobsByOwner("GOWNER", 60_000),
+        create: useCreateJob(),
+        pause: useSetJobActive(),
+        cancel: useCancelJob(),
+      }),
+      { wrapper: wrapper(client) },
+    );
+    const ids = () => result.current.jobs.data?.map((j) => j.id);
+    await waitFor(() => expect(ids()).toEqual([1n, 3n]));
+
+    await act(async () => {
+      await result.current.create.run({} as JobParams, 50n);
+    });
+    expect(result.current.create).toMatchObject({ hash: "hash-create", result: 4n, error: undefined });
+    await waitFor(() => expect(ids()).toEqual([1n, 3n, 4n]));
+
+    await act(async () => {
+      await result.current.pause.run(4n, false);
+    });
+    expect(result.current.pause.hash).toBe("hash-pause");
+    await waitFor(() => expect(result.current.jobs.data?.find((j) => j.id === 4n)?.active).toBe(false));
+
+    await act(async () => {
+      await result.current.cancel.run(4n);
+    });
+    expect(result.current.cancel.result).toBe(50n);
+    await waitFor(() => expect(ids()).toEqual([1n, 3n]));
+  });
+
+  it("reports a failure without throwing and clears it on the next call", async () => {
+    const f = fakeClient();
+    let fail = false;
+    const client: SoroCronClient = {
+      ...f.client,
+      fundJob: async (_id, amount) => {
+        if (fail) throw new Error("InsufficientJobBalance (#8)");
+        return { hash: `hash-${amount}`, result: amount };
+      },
+    };
+    const { result } = renderHook(() => useFundJob(), { wrapper: wrapper(client) });
+    await act(async () => {
+      await result.current.run(1n, 5n);
+    });
+
+    fail = true;
+    let sent: unknown = "unset";
+    await act(async () => {
+      sent = await result.current.run(1n, 6n);
+    });
+    expect(sent).toBeUndefined();
+    expect(result.current.error?.message).toBe("InsufficientJobBalance (#8)");
+    // `hash` and `result` still describe the last transaction that went through.
+    expect(result.current).toMatchObject({ pending: false, hash: "hash-5", result: 5n });
+
+    fail = false;
+    await act(async () => {
+      await result.current.run(1n, 7n);
+    });
+    expect(result.current).toMatchObject({ error: undefined, hash: "hash-7", result: 7n });
+  });
+
+  it("explains a client that can't send transactions", async () => {
+    const f = fakeClient();
+    const { result } = renderHook(() => useCancelJob(), { wrapper: wrapper(f.client) });
+    await act(async () => {
+      expect(await result.current.run(1n)).toBeUndefined();
+    });
+    expect(result.current.error?.message).toMatch(/no cancelJob/);
+    expect(result.current.pending).toBe(false);
   });
 });
 
