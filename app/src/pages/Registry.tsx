@@ -1,18 +1,43 @@
-import { ERRORS, formatAmount, formatDuration } from "@sorocron/sdk";
+import { ERRORS, formatAmount, formatDuration, type Config } from "@sorocron/sdk";
 import { Icon, type IconName } from "../components/Icon";
 import { Address, Badge, Card, Facts, PageHeader, Skeleton } from "../components/ui";
 import type { NetworkConfig } from "@sorocron/sdk";
 import { useNetwork } from "../state/network";
 import { DOCS_URL, REPO_URL, useRegistry } from "../state/registry";
 
+type Row = [string, React.ReactNode, string];
+
+/** The network's deployed contracts, as table rows. */
 const contractsOf = (contracts: NetworkConfig["contracts"]): [string, string | undefined, string][] => [
   ["Registry", contracts.registry, "Jobs, escrow, keeper stakes and admin"],
   ["Executor", contracts.executor, "Makes every target call; holds no funds"],
   ["TTL Guardian", contracts.ttlGuardian, "Extends contract TTLs on schedule"],
-  ["Fee token", contracts.feeToken, "Native XLM (Stellar Asset Contract)"],
+];
+
+const examplesOf = (contracts: NetworkConfig["contracts"]): [string, string | undefined, string][] => [
   ["Example counter", contracts.counter, "Demo job target"],
   ["Example resolver", contracts.flagResolver, "Demo should_run condition"],
 ];
+
+/** Contracts from the deployment file that this network has. */
+function deployed(rows: [string, string | undefined, string][]): Row[] {
+  return rows.filter(([, addr]) => addr).map(([name, addr, purpose]) => [name, <Address value={addr!} />, purpose]);
+}
+
+/**
+ * The tokens and treasury the registry itself is configured with, so they
+ * can't drift from the deployment file. Until the config loads, the fee
+ * token falls back to the network's deployed address.
+ */
+function configRows(config: Config | undefined, deployedFeeToken: string | undefined): Row[] {
+  const address = (value: string | null | undefined, unset: string) =>
+    value ? <Address value={value} /> : config ? unset : "…";
+  return [
+    ["Fee token", address(config?.fee_token ?? deployedFeeToken, "…"), "Job fees and deposits are paid in this token"],
+    ["Stake token", address(config?.stake_token, "…"), "Keepers stake this token"],
+    ["Treasury", address(config?.treasury, "None"), "Receives the protocol fee"],
+  ];
+}
 
 const LINKS: [IconName, string, string, string][] = [
   ["book", "Architecture", "How scheduling, resolvers and the TTL Guardian work", `${DOCS_URL}architecture.html`],
@@ -108,7 +133,11 @@ export function Registry() {
 
         <Card title="Contracts" className="span-3">
           <div className="table compact" role="table" aria-label="Contracts">
-            {contractsOf(network.contracts).filter(([, addr]) => addr).map(([name, addr, purpose]) => (
+            {[
+              ...deployed(contractsOf(network.contracts)),
+              ...configRows(config, network.contracts.feeToken),
+              ...deployed(examplesOf(network.contracts)),
+            ].map(([name, cell, purpose]) => (
               <div key={name} className="table-row static three" role="row">
                 <span role="cell">
                   <strong>{name}</strong>
@@ -116,9 +145,7 @@ export function Registry() {
                 <span role="cell" className="muted-cell">
                   {purpose}
                 </span>
-                <span role="cell">
-                  <Address value={addr!} />
-                </span>
+                <span role="cell">{cell}</span>
               </div>
             ))}
           </div>

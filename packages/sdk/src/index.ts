@@ -8,6 +8,7 @@ export {
   type TtlEventsOptions,
   type Prepared,
   type Sent,
+  type UnsignedTransaction,
 } from "./client.js";
 export {
   ERRORS,
