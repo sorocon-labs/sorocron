@@ -1,18 +1,21 @@
 //! The registry calls the keeper makes: reads answered by simulation
-//! (`job_count`, `is_due`, `current_fee`, `config`) and `execute_batch`,
-//! which is simulated, checked, assembled, signed and sent.
+//! (`job_count`, `is_due`, `current_fee`, `config`, `get_keeper`) and the
+//! transactions `execute_batch` and `stake`, which are simulated, checked,
+//! assembled, signed and sent, plus the `RestoreFootprint` a simulation can
+//! ask for first.
 
 use sha2::{Digest, Sha256};
 use stellar_rpc_client::{Client, FeeStat, SimulateTransactionResponse};
 use stellar_xdr::{
-    Asset, ContractId, ContractIdPreimage, Hash, HashIdPreimage, HashIdPreimageContractId, Limits,
-    ScAddress, ScVal, SorobanAuthorizationEntry, SorobanAuthorizedFunction,
-    SorobanAuthorizedInvocation, Transaction, TransactionEnvelope, TransactionV1Envelope, VecM,
-    WriteXdr,
+    Asset, ContractId, ContractIdPreimage, Hash, HashIdPreimage, HashIdPreimageContractId,
+    Int128Parts, Limits, ReadXdr, ScAddress, ScVal, SorobanAuthorizationEntry,
+    SorobanAuthorizedFunction, SorobanAuthorizedInvocation, SorobanTransactionData, Transaction,
+    TransactionEnvelope, TransactionV1Envelope, VecM, WriteXdr,
 };
 
 use crate::config::{address, Config};
 use crate::fees::MIN_FEE;
+use crate::topup::KeeperStake;
 use crate::tx::{self, Error};
 
 /// Registry error names by code (contracts/registry/src/errors.rs).
@@ -96,6 +99,63 @@ pub enum BatchOutcome {
     /// didn't apply; the error. Another keeper may have run the jobs first,
     /// or the inclusion fee was too low.
     SendFailed(String),
+    /// Something the batch touches was archived: simulation says it has to
+    /// be restored first, and what that costs.
+    NeedsRestore(Restore),
+}
+
+/// Archived ledger entries a simulation needs restored first, from its
+/// restore preamble: the footprint to restore and the restore's resource fee.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Restore {
+    /// Resource fee of the restore, in stroops.
+    pub fee: u64,
+    pub data: SorobanTransactionData,
+}
+
+/// The restore a simulation asks for, if any.
+pub fn restore_needed(sim: &SimulateTransactionResponse) -> Result<Option<Restore>, Error> {
+    let Some(preamble) = &sim.restore_preamble else {
+        return Ok(None);
+    };
+    let data =
+        SorobanTransactionData::from_xdr_base64(&preamble.transaction_data, Limits::depth(64))?;
+    Ok(Some(Restore {
+        fee: preamble.min_resource_fee,
+        data,
+    }))
+}
+
+/// What to do about a batch that needs archived state restored.
+#[derive(Debug, PartialEq, Eq)]
+pub enum RestorePlan {
+    /// Send the restore, then simulate the batch again.
+    Send,
+    /// Restores are off, or this one costs more than allowed. One of the
+    /// batch's jobs needs it, so the batch is split to find that job.
+    Refuse(String),
+    /// A dry run: nothing is restored; the reason the batch is skipped.
+    DryRun(String),
+}
+
+/// Restores happen only up to `MAX_RESTORE_FEE_STROOPS` (`max`; 0 turns
+/// them off) and never in a dry run, as in the TypeScript keeper.
+pub fn plan_restore(fee: u64, max: i128, dry_run: bool) -> RestorePlan {
+    if max <= 0 {
+        RestorePlan::Refuse(format!(
+            "archived state needs a restore (~{fee} stroops); set MAX_RESTORE_FEE_STROOPS to allow it"
+        ))
+    } else if i128::from(fee) > max {
+        RestorePlan::Refuse(format!(
+            "archived state needs a restore (~{fee} stroops), above MAX_RESTORE_FEE_STROOPS ({max})"
+        ))
+    } else if dry_run {
+        RestorePlan::DryRun(format!(
+            "would restore archived state first (~{fee} stroops)"
+        ))
+    } else {
+        RestorePlan::Send
+    }
 }
 
 /// Refuses any authorization beyond `registry.function(...)` itself. A job's
@@ -203,6 +263,34 @@ fn i128_of(value: &ScVal) -> Option<i128> {
     }
 }
 
+fn i128_val(n: i128) -> ScVal {
+    ScVal::I128(Int128Parts {
+        hi: (n >> 64) as i64,
+        lo: n as u64,
+    })
+}
+
+/// The stake fields of `get_keeper`'s `Option<Keeper>`: `None` (void) for an
+/// account that has never staked.
+pub fn keeper_stake(value: &ScVal) -> Option<KeeperStake> {
+    let ScVal::Map(Some(entries)) = value else {
+        return None;
+    };
+    let field = |name: &[u8]| {
+        entries
+            .iter()
+            .find(|e| matches!(&e.key, ScVal::Symbol(s) if s.0.as_slice() == name))
+            .map(|e| &e.val)
+    };
+    Some(KeeperStake {
+        stake: field(b"stake").and_then(i128_of).unwrap_or(0),
+        unbonding_at: match field(b"unbonding_at") {
+            Some(ScVal::U64(at)) => Some(*at),
+            _ => None,
+        },
+    })
+}
+
 pub struct Registry {
     rpc: Client,
     config: Config,
@@ -302,6 +390,54 @@ impl Registry {
         )
     }
 
+    /// The keeper's stake and whether it is unbonding; `None` before its
+    /// first stake.
+    pub async fn get_keeper(&self) -> Result<Option<KeeperStake>, Error> {
+        let args = vec![tx::account_address(&self.config.keeper)];
+        match self.simulate("get_keeper", args, MIN_FEE).await? {
+            Ok((_, _, value)) => Ok(keeper_stake(&value)),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Stakes `amount` more stroops from the keeper's account in a
+    /// transaction bidding `inclusion_fee`, and returns the new stake.
+    pub async fn stake(&self, amount: i128, inclusion_fee: u32) -> Result<i128, Error> {
+        let args = vec![tx::account_address(&self.config.keeper), i128_val(amount)];
+        let (unsigned, sim, value) = self
+            .simulate("stake", args, inclusion_fee)
+            .await?
+            .map_err(Error::from)?;
+        if let Some(restore) = restore_needed(&sim)? {
+            return Err(format!(
+                "staking needs archived state restored first (~{} stroops)",
+                restore.fee
+            )
+            .into());
+        }
+        self.send(unsigned, sim).await?;
+        Ok(i128_of(&value).unwrap_or(amount))
+    }
+
+    /// Whether to restore archived state costing `fee` stroops, given
+    /// `MAX_RESTORE_FEE_STROOPS` and `--dry-run`.
+    pub fn plan_restore(&self, fee: u64) -> RestorePlan {
+        plan_restore(fee, self.config.max_restore_fee, self.config.dry_run)
+    }
+
+    /// Sends the `RestoreFootprint` a simulation asked for, bidding
+    /// `inclusion_fee`, and waits for it to apply. Returns its hash.
+    pub async fn restore(&self, restore: &Restore, inclusion_fee: u32) -> Result<String, Error> {
+        let unsigned = tx::restore_footprint(
+            &self.config.keeper,
+            self.next_sequence().await,
+            restore.data.clone(),
+            restore.fee,
+            inclusion_fee,
+        )?;
+        self.submit(unsigned).await
+    }
+
     /// Whether jobs pay keepers in native XLM, so fees and network cost compare.
     pub async fn fee_is_native(&self) -> Result<bool, Error> {
         let config = match self.simulate("config", vec![], MIN_FEE).await? {
@@ -344,6 +480,9 @@ impl Registry {
                 Err(reason) if reason.contains('#') => return Ok(BatchOutcome::Skipped(reason)),
                 Err(reason) => return Ok(BatchOutcome::JobProblem(reason)),
             };
+        if let Some(restore) = restore_needed(&sim)? {
+            return Ok(BatchOutcome::NeedsRestore(restore));
+        }
         let auth: Vec<SorobanAuthorizationEntry> = sim
             .results()?
             .into_iter()
@@ -400,7 +539,12 @@ impl Registry {
             auth,
             sim.min_resource_fee,
         )?;
-        let envelope = tx::sign(assembled, &self.config.keeper, &self.config.passphrase)?;
+        self.submit(assembled).await
+    }
+
+    /// Signs a ready transaction, sends it and waits for it to apply.
+    async fn submit(&self, ready: Transaction) -> Result<String, Error> {
+        let envelope = tx::sign(ready, &self.config.keeper, &self.config.passphrase)?;
         let hash = hex_hash(&envelope, &self.config.passphrase)?;
         let response = self.rpc.send_transaction_polling(&envelope).await?;
         if response.status != "SUCCESS" {
@@ -543,6 +687,110 @@ mod tests {
             "execute_batch"
         )
         .is_err());
+    }
+
+    fn simulation(restore: Option<(&SorobanTransactionData, u64)>) -> SimulateTransactionResponse {
+        let mut json = serde_json::json!({ "latestLedger": 1, "minResourceFee": "100" });
+        if let Some((data, fee)) = restore {
+            json["restorePreamble"] = serde_json::json!({
+                "transactionData": data.to_xdr_base64(Limits::none()).unwrap(),
+                "minResourceFee": fee.to_string(),
+            });
+        }
+        serde_json::from_value(json).unwrap()
+    }
+
+    fn archived_footprint() -> SorobanTransactionData {
+        SorobanTransactionData {
+            ext: stellar_xdr::SorobanTransactionDataExt::V0,
+            resources: stellar_xdr::SorobanResources {
+                footprint: stellar_xdr::LedgerFootprint {
+                    read_only: VecM::default(),
+                    read_write: vec![stellar_xdr::LedgerKey::ContractData(
+                        stellar_xdr::LedgerKeyContractData {
+                            contract: ScAddress::Contract(ContractId(Hash([4u8; 32]))),
+                            key: ScVal::LedgerKeyContractInstance,
+                            durability: stellar_xdr::ContractDataDurability::Persistent,
+                        },
+                    )]
+                    .try_into()
+                    .unwrap(),
+                },
+                instructions: 0,
+                disk_read_bytes: 0,
+                write_bytes: 0,
+            },
+            resource_fee: 5_000,
+        }
+    }
+
+    #[test]
+    fn reads_the_restore_a_simulation_asks_for() {
+        assert_eq!(restore_needed(&simulation(None)).unwrap(), None);
+        let data = archived_footprint();
+        assert_eq!(
+            restore_needed(&simulation(Some((&data, 5_000)))).unwrap(),
+            Some(Restore { fee: 5_000, data })
+        );
+    }
+
+    #[test]
+    fn restores_only_when_allowed() {
+        assert_eq!(plan_restore(5_000, 10_000, false), RestorePlan::Send);
+        assert_eq!(plan_restore(10_000, 10_000, false), RestorePlan::Send);
+        let RestorePlan::Refuse(off) = plan_restore(5_000, 0, false) else {
+            panic!("restores are off by default");
+        };
+        assert!(off.contains("set MAX_RESTORE_FEE_STROOPS"), "{off}");
+        assert_eq!(
+            plan_restore(5_000, 1_000, false),
+            RestorePlan::Refuse(
+                "archived state needs a restore (~5000 stroops), above MAX_RESTORE_FEE_STROOPS (1000)"
+                    .into()
+            )
+        );
+        // A dry run never restores, but only says so when it would have.
+        assert!(matches!(
+            plan_restore(5_000, 10_000, true),
+            RestorePlan::DryRun(_)
+        ));
+        assert!(matches!(
+            plan_restore(5_000, 0, true),
+            RestorePlan::Refuse(_)
+        ));
+    }
+
+    #[test]
+    fn reads_the_keepers_stake() {
+        let entry = |key: &str, val: ScVal| stellar_xdr::ScMapEntry {
+            key: ScVal::Symbol(stellar_xdr::ScSymbol(key.try_into().unwrap())),
+            val,
+        };
+        let keeper = |unbonding: ScVal| {
+            ScVal::Map(Some(stellar_xdr::ScMap(
+                vec![
+                    entry("executions", ScVal::U32(3)),
+                    entry("stake", i128_val(400_000_000)),
+                    entry("unbonding_at", unbonding),
+                ]
+                .try_into()
+                .unwrap(),
+            )))
+        };
+        assert_eq!(
+            keeper_stake(&keeper(ScVal::Void)),
+            Some(KeeperStake {
+                stake: 400_000_000,
+                unbonding_at: None
+            })
+        );
+        assert_eq!(
+            keeper_stake(&keeper(ScVal::U64(1_800_000_000))).map(|k| k.unbonding_at),
+            Some(Some(1_800_000_000))
+        );
+        assert_eq!(keeper_stake(&ScVal::Void), None);
+        assert_eq!(i128_of(&i128_val(-5)), Some(-5));
+        assert_eq!(i128_of(&i128_val(i128::MAX)), Some(i128::MAX));
     }
 
     #[test]

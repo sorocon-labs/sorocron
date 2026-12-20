@@ -31,8 +31,8 @@ The TypeScript keeper, the CLI and the deploy and demo scripts read environment 
 | `MAX_INCLUSION_FEE` | `100000` | yes | Ceiling for that bid, in stroops |
 | `INCLUSION_FEE` | off | Rust only | A fixed inclusion fee bid in stroops instead of `FEE_PERCENTILE`; at most `MAX_INCLUSION_FEE` |
 | `RESYNC_EVERY_TICKS` | `360` | no | Reload every job from scratch, as a safety net for the event index |
-| `MAX_RESTORE_FEE_STROOPS` | off | no | Restore a target's archived state when it costs at most this |
-| `TOPUP_STAKE_TO_XLM` | off | no | Stake up to this whenever the keeper holds less |
+| `MAX_RESTORE_FEE_STROOPS` | off | yes | Restore a target's archived state when it costs at most this |
+| `TOPUP_STAKE_TO_XLM` | off | yes | Stake up to this whenever the keeper holds less |
 
 ## Monitoring and alerts
 

@@ -35,40 +35,64 @@ export default () => (
 | `useJobs()` | Every live job |
 | `useJobsByOwner(address)` | Jobs an account owns |
 | `useKeeperStatus(address)` | Stake, eligibility, reputation (`keeper_stats`), unbonding time |
+| `useJobExecutions(id, options?)` | One job's runs, newest first (`{ limit, startLedger }`), from the RPC server's retained events; refreshes every minute |
 | `useLeaderboard(options?)` | `{ rows, loading, error, refresh }` for keeper runs and earnings; refreshes every minute by default (`{ refreshMs }` overrides it) |
 | `useRegistryConfig()` | Registry settings (refreshes every minute) |
 | `useNextRun(job)` | `{ status, secondsUntil, label, schedule }`, ticking every second |
 | `useNow()` | Unix seconds, ticking every second |
 | `usePolled(fetch, deps)` | Build your own: any client call, polled |
-| `useSoroCron()` | The shared client, to send transactions |
+| `useCreateJob()`, `useFundJob()`, `useSetJobActive()`, `useCancelJob()` | `{ run, pending, error, hash, result }` to send a transaction; see below |
+| `useSoroCron()` | The shared client |
 
 Data hooks return `{ data, error, loading, refresh }`. They poll every
 `refreshMs` (default 10 s, about two ledgers), keep the last good value if a
 refresh fails, and skip work until their arguments are known, so
-`useJob(selectedId)` is safe while nothing is selected. Call `refresh()`
-after sending a transaction to update right away.
+`useJob(selectedId)` is safe while nothing is selected. They also reload as
+soon as a transaction hook succeeds.
 
 ## Sending transactions
 
-Pass a wallet to the provider and use the client directly:
+Pass a wallet to the provider and use a transaction hook:
 
 ```tsx
 import { signTransaction } from "@stellar/freighter-api";
+import { parseAmount } from "@sorocron/sdk";
 
 <SoroCronProvider network={TESTNET} wallet={{ publicKey, signTransaction }}>
 
 function FundButton({ id }: { id: bigint }) {
-  const { client } = useSoroCron();
-  const { refresh } = useJob(id);
+  const fund = useFundJob();
   return (
-    <button onClick={async () => {
-      await (client as SoroCron).fundJob(id, parseAmount("1"));
-      refresh();
-    }}>
-      Fund 1 XLM
-    </button>
+    <>
+      <button disabled={fund.pending} onClick={() => fund.run(id, parseAmount("1"))}>
+        {fund.pending ? "Funding…" : "Fund 1 XLM"}
+      </button>
+      {fund.error && <p role="alert">{fund.error.message}</p>}
+    </>
   );
 }
+```
+
+| Hook | `run(...)` | `result` |
+|---|---|---|
+| `useCreateJob()` | `run(params, deposit)` | the new job's id |
+| `useFundJob()` | `run(jobId, amount)` | the job's new balance |
+| `useSetJobActive()` | `run(jobId, active)`: `false` pauses, `true` resumes | nothing |
+| `useCancelJob()` | `run(jobId)` | the refunded balance |
+
+`run` simulates, signs and sends, and resolves with `{ hash, result }`, or
+with `undefined` when the transaction fails, so it's safe to call from an
+event handler. `pending` is true until it finishes, `error` holds why the
+last call failed (a registry rejection is a `SoroCronError` with a readable
+message and an `errorName` such as `JobPaused`), and `hash` and `result`
+describe the last call that went through. After a
+success every data hook below the provider reloads, so the job's balance or
+status updates without waiting for the next poll.
+
+```tsx
+const create = useCreateJob();
+const sent = await create.run(params, parseAmount("10"));
+if (sent) navigate(`/jobs/${sent.result}`);
 ```
 
 ## Testing your components

@@ -1,6 +1,10 @@
 export { SoroCronProvider, useSoroCron, type SoroCronClient, type SoroCronProviderProps } from "./context.js";
 export {
+  useCancelJob,
+  useCreateJob,
+  useFundJob,
   useJob,
+  useJobExecutions,
   useJobs,
   useJobsByOwner,
   useKeeperStatus,
@@ -9,7 +13,9 @@ export {
   useNow,
   usePolled,
   useRegistryConfig,
+  useSetJobActive,
   type KeeperStatus,
+  type Mutation,
   type NextRun,
   type Polled,
 } from "./hooks.js";

@@ -9,11 +9,11 @@
 use ed25519_dalek::{Signer, SigningKey};
 use sha2::{Digest, Sha256};
 use stellar_xdr::{
-    AccountId, ContractId, DecoratedSignature, Hash, HostFunction, InvokeContractArgs,
-    InvokeHostFunctionOp, Memo, MuxedAccount, Operation, OperationBody, Preconditions, PublicKey,
-    ScAddress, ScSymbol, ScVal, SequenceNumber, Signature, SignatureHint,
-    SorobanAuthorizationEntry, SorobanTransactionData, Transaction, TransactionEnvelope,
-    TransactionExt, TransactionV1Envelope, Uint256, VecM,
+    AccountId, ContractId, DecoratedSignature, ExtensionPoint, Hash, HostFunction,
+    InvokeContractArgs, InvokeHostFunctionOp, Memo, MuxedAccount, Operation, OperationBody,
+    Preconditions, PublicKey, RestoreFootprintOp, ScAddress, ScSymbol, ScVal, SequenceNumber,
+    Signature, SignatureHint, SorobanAuthorizationEntry, SorobanTransactionData, Transaction,
+    TransactionEnvelope, TransactionExt, TransactionV1Envelope, Uint256, VecM,
 };
 
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -56,6 +56,36 @@ pub fn invoke(
         memo: Memo::None,
         operations: vec![op].try_into()?,
         ext: TransactionExt::V0,
+    })
+}
+
+/// A `RestoreFootprint` from `source` at `sequence` that brings back the
+/// archived entries in `data`'s read-write footprint. A simulation that
+/// needs them returns both `data` and `resource_fee` in its restore
+/// preamble; the transaction pays that on top of `inclusion_fee`.
+pub fn restore_footprint(
+    source: &SigningKey,
+    sequence: i64,
+    data: SorobanTransactionData,
+    resource_fee: u64,
+    inclusion_fee: u32,
+) -> Result<Transaction, Error> {
+    let op = Operation {
+        source_account: None,
+        body: OperationBody::RestoreFootprint(RestoreFootprintOp {
+            ext: ExtensionPoint::V0,
+        }),
+    };
+    Ok(Transaction {
+        source_account: MuxedAccount::Ed25519(Uint256(source.verifying_key().to_bytes())),
+        fee: inclusion_fee
+            .checked_add(u32::try_from(resource_fee)?)
+            .ok_or("fee overflow")?,
+        seq_num: SequenceNumber(sequence),
+        cond: Preconditions::None,
+        memo: Memo::None,
+        operations: vec![op].try_into()?,
+        ext: TransactionExt::V1(data),
     })
 }
 
@@ -134,6 +164,36 @@ mod tests {
         assert_eq!(call.function_name.0.to_utf8_string_lossy(), "execute");
         assert_eq!(call.args.len(), 1);
         assert_eq!(call.contract_address, contract_address([5u8; 32]));
+    }
+
+    fn transaction_data(resource_fee: i64) -> SorobanTransactionData {
+        SorobanTransactionData {
+            ext: SorobanTransactionDataExt::V0,
+            resources: SorobanResources {
+                footprint: LedgerFootprint {
+                    read_only: VecM::default(),
+                    read_write: VecM::default(),
+                },
+                instructions: 1_000,
+                disk_read_bytes: 10,
+                write_bytes: 20,
+            },
+            resource_fee,
+        }
+    }
+
+    #[test]
+    fn builds_a_restore_from_the_preamble() {
+        let data = transaction_data(5_000);
+        let tx = restore_footprint(&key(), 9, data.clone(), 5_000, 100).unwrap();
+        assert_eq!(tx.seq_num, SequenceNumber(9));
+        assert_eq!(tx.fee, 5_100);
+        assert_eq!(tx.ext, TransactionExt::V1(data.clone()));
+        assert!(matches!(
+            tx.operations[0].body,
+            OperationBody::RestoreFootprint(_)
+        ));
+        assert!(restore_footprint(&key(), 9, data, u64::MAX, 100).is_err());
     }
 
     #[test]
