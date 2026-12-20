@@ -323,6 +323,12 @@ jobs:
         run: >-
           docker run --rm -v "$PWD/deploy/prometheus:/rules:ro" --entrypoint promtool
           prom/prometheus:v3.5.0 check rules /rules/alerts.yml
+      - name: promtool test rules (issue #242)
+        run: >-
+          docker run --rm -v "$PWD/deploy/prometheus:/rules:ro" --entrypoint promtool
+          prom/prometheus:v3.5.0 test rules /rules/alerts.test.yml
+      - name: Local compose stack is valid (issue #243)
+        run: docker compose -f deploy/compose/local.yml config -q
       - name: Dashboard and alerts only query metrics the keepers export
         run: node scripts/check-monitoring.mjs
 
@@ -332,6 +338,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: azure/setup-helm@v4
+      - name: values.schema.json accepts the defaults and rejects bad values (issue #241)
+        run: |
+          helm lint deploy/helm/sorocron-keeper
+          for bad in 'keeper: { batchsize: 5 }' 'keeper: { batchSize: "10" }' 'keeper: { batchSize: 21 }' 'keeper: { feePercentile: p75 }'; do
+            echo "$bad" > bad.yaml
+            if helm lint deploy/helm/sorocron-keeper -f bad.yaml >/dev/null 2>&1; then
+              echo "::error::helm lint accepted invalid values: $bad"
+              exit 1
+            fi
+          done
       - name: Unset settings keep the keeper defaults
         run: |
           helm template keeper deploy/helm/sorocron-keeper > default.yaml

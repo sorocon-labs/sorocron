@@ -28,6 +28,29 @@
         "hide": 0
       },
       {
+        "name": "job",
+        "label": "Job",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "query": {
+          "query": "label_values(sorocron_keeper_ticks_total, job)",
+          "refId": "jobs"
+        },
+        "definition": "label_values(sorocron_keeper_ticks_total, job)",
+        "refresh": 2,
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "hide": 0
+      },
+      {
         "name": "instance",
         "label": "Keeper",
         "type": "query",
@@ -36,10 +59,10 @@
           "uid": "${datasource}"
         },
         "query": {
-          "query": "label_values(sorocron_keeper_ticks_total, instance)",
+          "query": "label_values(sorocron_keeper_ticks_total{job=~\"$job\"}, instance)",
           "refId": "instances"
         },
-        "definition": "label_values(sorocron_keeper_ticks_total, instance)",
+        "definition": "label_values(sorocron_keeper_ticks_total{job=~\"$job\"}, instance)",
         "refresh": 2,
         "includeAll": true,
         "multi": true,
@@ -90,7 +113,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "time() - max by (instance) (sorocron_keeper_last_tick_timestamp_seconds{instance=~\"$instance\"})",
+          "expr": "time() - max by (instance) (sorocron_keeper_last_tick_timestamp_seconds{job=~\"$job\",instance=~\"$instance\"})",
           "legendFormat": "{{instance}}"
         }
       ],
@@ -151,7 +174,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(sorocron_keeper_jobs_due{instance=~\"$instance\"})",
+          "expr": "sum(sorocron_keeper_jobs_due{job=~\"$job\",instance=~\"$instance\"})",
           "legendFormat": "due"
         }
       ],
@@ -193,7 +216,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(sorocron_keeper_jobs_quarantined{instance=~\"$instance\"})",
+          "expr": "sum(sorocron_keeper_jobs_quarantined{job=~\"$job\",instance=~\"$instance\"})",
           "legendFormat": "quarantined"
         }
       ],
@@ -249,7 +272,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max(sorocron_keeper_upgrade_available_at_seconds{instance=~\"$instance\"}) * 1000 > 0",
+          "expr": "max(sorocron_keeper_upgrade_available_at_seconds{job=~\"$job\",instance=~\"$instance\"}) * 1000 > 0",
           "legendFormat": "available"
         }
       ],
@@ -307,7 +330,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (outcome) (rate(sorocron_keeper_jobs_total{instance=~\"$instance\"}[5m])) * 60",
+          "expr": "sum by (outcome) (rate(sorocron_keeper_jobs_total{job=~\"$job\",instance=~\"$instance\"}[5m])) * 60",
           "legendFormat": "{{outcome}}"
         }
       ],
@@ -353,7 +376,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (instance) (rate(sorocron_keeper_fees_earned_stroops_total{instance=~\"$instance\"}[1h])) * 3600 / 1e7",
+          "expr": "sum by (instance) (rate(sorocron_keeper_fees_earned_stroops_total{job=~\"$job\",instance=~\"$instance\"}[1h])) * 3600 / 1e7",
           "legendFormat": "{{instance}}"
         }
       ],
@@ -400,7 +423,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (instance) (rate(sorocron_keeper_batches_total{instance=~\"$instance\"}[5m])) * 60",
+          "expr": "sum by (instance) (rate(sorocron_keeper_batches_total{job=~\"$job\",instance=~\"$instance\"}[5m])) * 60",
           "legendFormat": "{{instance}}"
         }
       ],
@@ -446,7 +469,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (instance) (rate(sorocron_keeper_jobs_total{outcome=\"failed\",instance=~\"$instance\"}[15m])) / clamp_min(sum by (instance) (rate(sorocron_keeper_jobs_total{instance=~\"$instance\"}[15m])), 1e-9)",
+          "expr": "sum by (instance) (rate(sorocron_keeper_jobs_total{outcome=\"failed\",job=~\"$job\",instance=~\"$instance\"}[15m])) / clamp_min(sum by (instance) (rate(sorocron_keeper_jobs_total{job=~\"$job\",instance=~\"$instance\"}[15m])), 1e-9)",
           "legendFormat": "{{instance}}"
         }
       ],
@@ -508,7 +531,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sorocron_keeper_balance_stroops{instance=~\"$instance\"} / 1e7",
+          "expr": "sorocron_keeper_balance_stroops{job=~\"$job\",instance=~\"$instance\"} / 1e7",
           "legendFormat": "{{account}}"
         }
       ],
@@ -568,7 +591,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sorocron_keeper_inclusion_fee_stroops{instance=~\"$instance\"}",
+          "expr": "sorocron_keeper_inclusion_fee_stroops{job=~\"$job\",instance=~\"$instance\"}",
           "legendFormat": "bid {{instance}}"
         },
         {
@@ -577,7 +600,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sorocron_keeper_max_inclusion_fee_stroops{instance=~\"$instance\"}",
+          "expr": "sorocron_keeper_max_inclusion_fee_stroops{job=~\"$job\",instance=~\"$instance\"}",
           "legendFormat": "max {{instance}}"
         }
       ],
@@ -637,7 +660,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sorocron_keeper_tick_duration_seconds{instance=~\"$instance\"}",
+          "expr": "sorocron_keeper_tick_duration_seconds{job=~\"$job\",instance=~\"$instance\"}",
           "legendFormat": "{{instance}}"
         }
       ],
@@ -683,7 +706,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "increase(sorocron_keeper_tick_errors_total{instance=~\"$instance\"}[10m])",
+          "expr": "increase(sorocron_keeper_tick_errors_total{job=~\"$job\",instance=~\"$instance\"}[10m])",
           "legendFormat": "{{instance}}"
         }
       ],
@@ -729,7 +752,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sorocron_keeper_rpc_calls_last_sync{instance=~\"$instance\"}",
+          "expr": "sorocron_keeper_rpc_calls_last_sync{job=~\"$job\",instance=~\"$instance\"}",
           "legendFormat": "{{instance}}"
         }
       ],
@@ -776,7 +799,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sorocron_keeper_rpc_up{instance=~\"$instance\"}",
+          "expr": "sorocron_keeper_rpc_up{job=~\"$job\",instance=~\"$instance\"}",
           "legendFormat": "{{endpoint}}"
         }
       ],
@@ -824,7 +847,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sorocron_keeper_rpc_latest_ledger{instance=~\"$instance\"}",
+          "expr": "sorocron_keeper_rpc_latest_ledger{job=~\"$job\",instance=~\"$instance\"}",
           "legendFormat": "{{endpoint}}"
         }
       ],
@@ -884,7 +907,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (instance) (increase(sorocron_keeper_restores_total{instance=~\"$instance\"}[1h]))",
+          "expr": "sum by (instance) (increase(sorocron_keeper_restores_total{job=~\"$job\",instance=~\"$instance\"}[1h]))",
           "legendFormat": "{{instance}}"
         }
       ],
@@ -930,7 +953,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (instance) (increase(sorocron_keeper_restore_fees_stroops_total{instance=~\"$instance\"}[1h])) / 1e7",
+          "expr": "sum by (instance) (increase(sorocron_keeper_restore_fees_stroops_total{job=~\"$job\",instance=~\"$instance\"}[1h])) / 1e7",
           "legendFormat": "{{instance}}"
         }
       ],

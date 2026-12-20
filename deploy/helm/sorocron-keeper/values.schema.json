@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "sorocron-keeper chart values",
+  "description": "Every value in values.yaml. Unknown keys are rejected, so a typo such as keeper.batchsize fails helm lint/template instead of being ignored.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["image", "existingSecret", "network", "rpcUrl", "keeper", "metrics"],
+  "properties": {
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository", "tag"],
+      "properties": {
+        "repository": { "type": "string", "minLength": 1 },
+        "tag": { "type": "string", "minLength": 1 },
+        "pullPolicy": { "type": "string", "enum": ["Always", "IfNotPresent", "Never"] }
+      }
+    },
+    "existingSecret": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Secret with STELLAR_SECRET_KEY and optionally CHANNEL_SECRET_KEYS and ALERT_WEBHOOK_URL."
+    },
+    "network": { "type": "string", "enum": ["testnet", "mainnet", "local"] },
+    "rpcUrl": { "type": "string", "minLength": 1 },
+    "rpcUrls": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "description": "RPC endpoints, most preferred first; replace rpcUrl when non-empty."
+    },
+    "registry": {
+      "type": "string",
+      "description": "Registry contract id; empty uses the deployment bundled in the image."
+    },
+    "keeper": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pollIntervalMs": { "type": "integer", "minimum": 1 },
+        "batchSize": { "type": "integer", "minimum": 1, "maximum": 20 },
+        "feePercentile": {
+          "type": "string",
+          "enum": ["p10", "p20", "p30", "p40", "p50", "p60", "p70", "p80", "p90", "p95", "p99"],
+          "description": "Matches PERCENTILES in keeper-bot/src/fees.ts."
+        },
+        "maxInclusionFee": { "type": "integer", "minimum": 0 },
+        "minBalanceXlm": { "type": "number", "minimum": 0 },
+        "minProfitStroops": { "type": "integer", "minimum": 0 },
+        "alertFormat": { "type": "string", "enum": ["generic", "slack", "discord"] },
+        "alertCooldownMs": { "type": "integer", "minimum": 0 },
+        "resyncEveryTicks": { "type": ["integer", "null"], "minimum": 1 },
+        "maxCostPerJobStroops": { "type": ["integer", "null"], "minimum": 0 },
+        "maxRestoreFeeStroops": { "type": ["integer", "null"], "minimum": 0 },
+        "topUpStakeToXlm": { "type": ["number", "null"], "minimum": 0 }
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "serviceMonitor": { "type": "boolean" }
+      }
+    },
+    "resources": { "type": "object" },
+    "nodeSelector": { "type": "object", "additionalProperties": { "type": "string" } },
+    "tolerations": { "type": "array", "items": { "type": "object" } },
+    "affinity": { "type": "object" }
+  }
+}

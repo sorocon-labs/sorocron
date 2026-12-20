@@ -43,6 +43,21 @@ npm run keeper -- --once                 # one keeper pass
 npm run cli -- jobs list
 ```
 
+### The whole stack with Docker Compose
+
+[`deploy/compose/local.yml`](../deploy/compose/local.yml) starts the same local network, deploys the contracts, schedules the demo jobs and runs a keeper against them. You need only Docker and the built contracts:
+
+```bash
+stellar contract build                                   # builds target/wasm32v1-none/release/*.wasm
+docker compose -f deploy/compose/local.yml up --build
+```
+
+- `stellar` is `stellar/quickstart --local`. RPC is at `http://localhost:8000/rpc` and Friendbot at `http://localhost:8000/friendbot`. The other services wait until both answer.
+- `deploy` runs once. It copies the repository, runs `npm run deploy` and then `npm run demo` (set `SOROCRON_DEMO=0` to skip the demo), and passes the generated settings to the keeper through a volume. It never writes `keeper-bot/.env` in your checkout.
+- `keeper` is the `keeper-bot` image. Metrics are at `http://localhost:9464/metrics` and the health check at `/healthz`.
+
+The network keeps no state between runs, so each `up` deploys new contracts. Stop and clean up with `docker compose -f deploy/compose/local.yml down -v`.
+
 ## Try it on testnet
 
 ```bash
