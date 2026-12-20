@@ -20,9 +20,9 @@ table below.
 
 ### Refresh the cost baseline
 
-`contracts/bench/baseline.json` records the numbers above so CI fails when a
-call gets more than 10% more expensive (issue #190). After an intentional
-contract change, refresh it and commit the diff:
+`contracts/bench/baseline.json` records what the bench last measured, so CI
+fails when a call gets more than 10% more expensive (issue #190). After an
+intentional contract change, refresh it and commit the diff:
 
 ```bash
 stellar contract build
