@@ -43,7 +43,7 @@ import { Metrics, startMetricsServer, type HealthState } from "./metrics.js";
 import { withRetry } from "./retry.js";
 import { Quarantine } from "./quarantine.js";
 import { planTopUp } from "./topup.js";
-import { tick, type BatchClient, type TickSummary } from "./tick.js";
+import { tick, tickSummaryLine, type BatchClient, type TickSummary } from "./tick.js";
 import { UpgradeWatch } from "./upgrades.js";
 
 const once = process.argv.includes("--once");
@@ -225,6 +225,8 @@ async function main() {
       );
       health.lastSuccessMs = Date.now();
       recordTick(metrics, summary, health.lastSuccessMs - started, index);
+      const line = tickSummaryLine(summary, health.lastSuccessMs - started);
+      logger.summary("tick", line.text, line.fields);
       endpoints.recordSuccess(connected);
       failedTicks = 0;
       alerts.clear("rpc_down");

@@ -46,7 +46,7 @@ fn once_exits_zero_when_the_tick_succeeds() {
     let output = run_once(false);
     assert_eq!(output.status.code(), Some(0));
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("] tick: 0 jobs"), "{stdout}");
+    assert!(stdout.contains("] tick: 0 due, 0 executed"), "{stdout}");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.is_empty(), "{stderr}");
 }

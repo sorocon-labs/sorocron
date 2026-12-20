@@ -1,16 +1,19 @@
 //! The registry calls the keeper makes: reads answered by simulation
-//! (`job_count`, `is_due`, `current_fee`, `config`, `get_keeper`) and the
-//! transactions `execute_batch` and `stake`, which are simulated, checked,
-//! assembled, signed and sent, plus the `RestoreFootprint` a simulation can
+//! (`job_count`, `is_due`, `current_fee`, `config`, `keeper_stats`,
+//! `get_keeper`) and the transactions `execute_batch` and `stake`, which are
+//! simulated, checked, assembled, signed and sent, from the keeper's account
+//! or from a channel account, plus the `RestoreFootprint` a simulation can
 //! ask for first.
 
+use ed25519_dalek::SigningKey;
 use sha2::{Digest, Sha256};
-use stellar_rpc_client::{Client, FeeStat, SimulateTransactionResponse};
+use stellar_rpc_client::{AuthMode, Client, FeeStat, SimulateTransactionResponse};
 use stellar_xdr::{
     Asset, ContractId, ContractIdPreimage, Hash, HashIdPreimage, HashIdPreimageContractId,
     Int128Parts, Limits, ReadXdr, ScAddress, ScVal, SorobanAuthorizationEntry,
-    SorobanAuthorizedFunction, SorobanAuthorizedInvocation, SorobanTransactionData, Transaction,
-    TransactionEnvelope, TransactionV1Envelope, VecM, WriteXdr,
+    SorobanAuthorizedFunction, SorobanAuthorizedInvocation, SorobanCredentials,
+    SorobanTransactionData, Transaction, TransactionEnvelope, TransactionV1Envelope, VecM,
+    WriteXdr,
 };
 
 use crate::config::{address, Config};
@@ -158,16 +161,31 @@ pub fn plan_restore(fee: u64, max: i128, dry_run: bool) -> RestorePlan {
     }
 }
 
+/// Ledgers (about 8 minutes) the keeper's signature on its authorization
+/// stays valid when a channel account sends the transaction.
+const AUTH_VALID_LEDGERS: u32 = 100;
+
 /// Refuses any authorization beyond `registry.function(...)` itself. A job's
 /// target can ask for the keeper's own authorization (a transfer of its XLM,
 /// say), and simulation records that under the keeper's signature; the
-/// registry can't stop it, so the signer has to look.
+/// registry can't stop it, so the signer has to look. The keeper authorizes
+/// either as the transaction source or, when a channel account sends it,
+/// with address credentials, which must be the keeper's own.
 pub fn check_auth(
     entries: &[SorobanAuthorizationEntry],
     registry: [u8; 32],
     function: &str,
+    keeper: &ScAddress,
 ) -> Result<(), String> {
     for entry in entries {
+        if let SorobanCredentials::Address(credentials) = &entry.credentials {
+            if &credentials.address != keeper {
+                return Err(format!(
+                    "refusing to sign: the call also needs authorization from {}",
+                    describe_address(&credentials.address)
+                ));
+            }
+        }
         let root = &entry.root_invocation;
         let expected = match &root.function {
             SorobanAuthorizedFunction::ContractFn(call) => {
@@ -190,6 +208,22 @@ pub fn check_auth(
         }
     }
     Ok(())
+}
+
+fn describe_address(address: &ScAddress) -> String {
+    match address {
+        ScAddress::Account(stellar_xdr::AccountId(
+            stellar_xdr::PublicKey::PublicKeyTypeEd25519(stellar_xdr::Uint256(key)),
+        )) => stellar_strkey::ed25519::PublicKey(*key)
+            .to_string()
+            .as_str()
+            .to_owned(),
+        ScAddress::Contract(ContractId(Hash(id))) => stellar_strkey::Contract(*id)
+            .to_string()
+            .as_str()
+            .to_owned(),
+        other => format!("{other:?}"),
+    }
 }
 
 fn describe(invocation: &SorobanAuthorizedInvocation) -> String {
@@ -263,6 +297,58 @@ fn i128_of(value: &ScVal) -> Option<i128> {
     }
 }
 
+/// The value under `key` in a contract struct (a symbol-keyed map).
+fn field<'a>(value: &'a ScVal, key: &str) -> Option<&'a ScVal> {
+    let ScVal::Map(Some(entries)) = value else {
+        return None;
+    };
+    entries
+        .iter()
+        .find(|e| matches!(&e.key, ScVal::Symbol(s) if s.0.as_slice() == key.as_bytes()))
+        .map(|e| &e.val)
+}
+
+/// The registry settings the keeper needs, read once at startup.
+#[derive(Debug, Default, PartialEq)]
+pub struct Settings {
+    /// Jobs pay keepers in native XLM, so fees and network cost compare.
+    pub fee_is_native: bool,
+    /// Stake a keeper needs to execute, in the stake token's units.
+    pub min_stake: i128,
+}
+
+/// Reads `Settings` from the value `config()` returned.
+pub fn settings_from(config: &ScVal, native_token: [u8; 32]) -> Settings {
+    Settings {
+        fee_is_native: matches!(
+            field(config, "fee_token"),
+            Some(ScVal::Address(ScAddress::Contract(id))) if id.0 .0 == native_token
+        ),
+        min_stake: field(config, "min_stake").and_then(i128_of).unwrap_or(0),
+    }
+}
+
+/// The keeper's standing, from `keeper_stats`.
+#[derive(Debug, PartialEq)]
+pub struct Standing {
+    pub stake: i128,
+    pub slashed: i128,
+    /// Can execute jobs right now.
+    pub eligible: bool,
+}
+
+/// Reads `keeper_stats`'s value: `None` for a keeper that never staked.
+pub fn standing_from(value: &ScVal) -> Option<Standing> {
+    if !matches!(value, ScVal::Map(Some(_))) {
+        return None;
+    }
+    Some(Standing {
+        stake: field(value, "stake").and_then(i128_of).unwrap_or(0),
+        slashed: field(value, "slashed").and_then(i128_of).unwrap_or(0),
+        eligible: matches!(field(value, "eligible"), Some(ScVal::Bool(true))),
+    })
+}
+
 fn i128_val(n: i128) -> ScVal {
     ScVal::I128(Int128Parts {
         hi: (n >> 64) as i64,
@@ -316,16 +402,21 @@ impl Registry {
         address(&self.config.keeper)
     }
 
-    /// Next sequence number for the keeper's account, or 0 when it doesn't
+    /// Native XLM balance of `account` (a `G...` address), in stroops.
+    pub async fn native_balance(&self, account: &str) -> Result<i64, Error> {
+        Ok(self.rpc.get_account(account).await?.balance)
+    }
+
+    /// Next sequence number for `source`'s account, or 0 when it doesn't
     /// exist yet (fine for simulating reads).
-    async fn next_sequence(&self) -> i64 {
-        match self.rpc.get_account(&self.keeper_address()).await {
+    async fn next_sequence(&self, source: &SigningKey) -> i64 {
+        match self.rpc.get_account(&address(source)).await {
             Ok(account) => account.seq_num.0 + 1,
             Err(_) => 0,
         }
     }
 
-    /// Simulates `function(args)` in a transaction bidding `inclusion_fee`.
+    /// Simulates `function(args)` sent by the keeper, bidding `inclusion_fee`.
     /// Reads pass `MIN_FEE`: simulation doesn't charge it.
     async fn simulate(
         &self,
@@ -333,9 +424,21 @@ impl Registry {
         args: Vec<ScVal>,
         inclusion_fee: u32,
     ) -> Result<Result<(Transaction, SimulateTransactionResponse, ScVal), String>, Error> {
+        self.simulate_from(&self.config.keeper, function, args, inclusion_fee)
+            .await
+    }
+
+    /// Simulates `function(args)` in a transaction from `source`.
+    async fn simulate_from(
+        &self,
+        source: &SigningKey,
+        function: &str,
+        args: Vec<ScVal>,
+        inclusion_fee: u32,
+    ) -> Result<Result<(Transaction, SimulateTransactionResponse, ScVal), String>, Error> {
         let tx = tx::invoke(
-            &self.config.keeper,
-            self.next_sequence().await,
+            source,
+            self.next_sequence(source).await,
             self.config.registry,
             function,
             args,
@@ -390,6 +493,18 @@ impl Registry {
         )
     }
 
+    /// The registry settings the keeper needs: whether fees are in XLM, and
+    /// the minimum stake.
+    pub async fn settings(&self) -> Result<Settings, Error> {
+        match self.simulate("config", vec![], MIN_FEE).await? {
+            Ok((_, _, value)) => Ok(settings_from(
+                &value,
+                native_token_id(&self.config.passphrase),
+            )),
+            Err(e) => Err(e.into()),
+        }
+    }
+
     /// The keeper's stake and whether it is unbonding; `None` before its
     /// first stake.
     pub async fn get_keeper(&self) -> Result<Option<KeeperStake>, Error> {
@@ -415,7 +530,7 @@ impl Registry {
             )
             .into());
         }
-        self.send(unsigned, sim).await?;
+        self.send(&self.config.keeper, unsigned, sim).await?;
         Ok(i128_of(&value).unwrap_or(amount))
     }
 
@@ -425,41 +540,41 @@ impl Registry {
         plan_restore(fee, self.config.max_restore_fee, self.config.dry_run)
     }
 
-    /// Sends the `RestoreFootprint` a simulation asked for, bidding
-    /// `inclusion_fee`, and waits for it to apply. Returns its hash.
-    pub async fn restore(&self, restore: &Restore, inclusion_fee: u32) -> Result<String, Error> {
+    /// Sends the `RestoreFootprint` a simulation asked for from `source`
+    /// (the keeper, or the channel account that simulated the batch),
+    /// bidding `inclusion_fee`, and waits for it to apply. Returns its hash.
+    pub async fn restore(
+        &self,
+        source: &SigningKey,
+        restore: &Restore,
+        inclusion_fee: u32,
+    ) -> Result<String, Error> {
         let unsigned = tx::restore_footprint(
-            &self.config.keeper,
-            self.next_sequence().await,
+            source,
+            self.next_sequence(source).await,
             restore.data.clone(),
             restore.fee,
             inclusion_fee,
         )?;
-        self.submit(unsigned).await
+        self.submit(source, unsigned).await
     }
 
-    /// Whether jobs pay keepers in native XLM, so fees and network cost compare.
-    pub async fn fee_is_native(&self) -> Result<bool, Error> {
-        let config = match self.simulate("config", vec![], MIN_FEE).await? {
-            Ok((_, _, value)) => value,
-            Err(e) => return Err(e.into()),
-        };
-        let native = native_token_id(&self.config.passphrase);
-        let ScVal::Map(Some(entries)) = config else {
-            return Ok(false);
-        };
-        Ok(entries.iter().any(|e| {
-            matches!(&e.key, ScVal::Symbol(s) if s.0.as_slice() == b"fee_token")
-                && matches!(&e.val, ScVal::Address(ScAddress::Contract(id)) if id.0 .0 == native)
-        }))
+    /// The keeper's stake and eligibility, or `None` if it never staked.
+    pub async fn keeper_standing(&self) -> Result<Option<Standing>, Error> {
+        let args = vec![tx::account_address(&self.config.keeper)];
+        match self.simulate("keeper_stats", args, MIN_FEE).await? {
+            Ok((_, _, value)) => Ok(standing_from(&value)),
+            Err(e) => Err(e.into()),
+        }
     }
 
-    /// Runs every job in `job_ids` that may run now in one transaction
-    /// bidding `inclusion_fee`, once simulation shows something runs and,
-    /// when fees are in XLM, that the fees cover the cost by `min_profit`
-    /// stroops.
+    /// Runs every job in `job_ids` that may run now in one transaction from
+    /// `source` (the keeper, or a channel account) bidding `inclusion_fee`,
+    /// once simulation shows something runs and, when fees are in XLM, that
+    /// the fees cover the cost by `min_profit` stroops.
     pub async fn execute_batch(
         &self,
+        source: &SigningKey,
         job_ids: &[u64],
         fee_is_native: bool,
         inclusion_fee: u32,
@@ -472,14 +587,16 @@ impl Registry {
                 .try_into()?,
         ));
         let args = vec![tx::account_address(&self.config.keeper), ids];
-        let (unsigned, sim, value) =
-            match self.simulate("execute_batch", args, inclusion_fee).await? {
-                Ok(simulated) => simulated,
-                // Registry errors (paused, not staked) apply to every job; any
-                // other failure comes from something one of the jobs does.
-                Err(reason) if reason.contains('#') => return Ok(BatchOutcome::Skipped(reason)),
-                Err(reason) => return Ok(BatchOutcome::JobProblem(reason)),
-            };
+        let (unsigned, sim, value) = match self
+            .simulate_from(source, "execute_batch", args, inclusion_fee)
+            .await?
+        {
+            Ok(simulated) => simulated,
+            // Registry errors (paused, not staked) apply to every job; any
+            // other failure comes from something one of the jobs does.
+            Err(reason) if reason.contains('#') => return Ok(BatchOutcome::Skipped(reason)),
+            Err(reason) => return Ok(BatchOutcome::JobProblem(reason)),
+        };
         if let Some(restore) = restore_needed(&sim)? {
             return Ok(BatchOutcome::NeedsRestore(restore));
         }
@@ -489,7 +606,8 @@ impl Registry {
             .next()
             .map(|r| r.auth)
             .unwrap_or_default();
-        if let Err(reason) = check_auth(&auth, self.config.registry, "execute_batch") {
+        let keeper = tx::account_sc_address(&self.config.keeper);
+        if let Err(reason) = check_auth(&auth, self.config.registry, "execute_batch", &keeper) {
             return Ok(BatchOutcome::JobProblem(reason));
         }
         let ran: Vec<u64> = job_ids
@@ -515,36 +633,67 @@ impl Registry {
         if self.config.dry_run {
             return Ok(BatchOutcome::Simulated(ran));
         }
-        match self.send(unsigned, sim).await {
+        match self.send(source, unsigned, sim).await {
             Ok(hash) => Ok(BatchOutcome::Executed { ran, earned, hash }),
             Err(err) => Ok(BatchOutcome::SendFailed(err.to_string())),
         }
     }
 
-    /// Assembles a simulated call, signs it and waits for it to apply.
+    /// Assembles a simulated call, signs it as `source` and waits for it to
+    /// apply. From a channel account, the keeper first signs its own
+    /// authorization entry and the call is simulated again with that
+    /// signature enforced, which also prices verifying it.
     async fn send(
         &self,
+        source: &SigningKey,
         unsigned: Transaction,
         sim: SimulateTransactionResponse,
     ) -> Result<String, Error> {
-        let auth = sim
+        let mut auth = sim
             .results()?
             .into_iter()
             .next()
             .map(|r| r.auth)
             .unwrap_or_default();
+        let mut sim = sim;
+        if source.to_bytes() != self.config.keeper.to_bytes() {
+            let valid_until = sim.latest_ledger + AUTH_VALID_LEDGERS;
+            auth = auth
+                .into_iter()
+                .map(|entry| {
+                    tx::sign_auth_entry(
+                        entry,
+                        &self.config.keeper,
+                        &self.config.passphrase,
+                        valid_until,
+                    )
+                })
+                .collect::<Result<_, _>>()?;
+            let signed = TransactionEnvelope::Tx(TransactionV1Envelope {
+                tx: tx::with_auth(unsigned.clone(), auth.clone())?,
+                signatures: VecM::default(),
+            });
+            sim = self
+                .rpc
+                .simulate_transaction_envelope(&signed, Some(AuthMode::Enforce))
+                .await?;
+            if let Some(error) = &sim.error {
+                return Err(describe_error(error).into());
+            }
+        }
         let assembled = tx::assemble(
             unsigned,
             sim.transaction_data()?,
             auth,
             sim.min_resource_fee,
         )?;
-        self.submit(assembled).await
+        self.submit(source, assembled).await
     }
 
-    /// Signs a ready transaction, sends it and waits for it to apply.
-    async fn submit(&self, ready: Transaction) -> Result<String, Error> {
-        let envelope = tx::sign(ready, &self.config.keeper, &self.config.passphrase)?;
+    /// Signs a ready transaction as `source`, sends it and waits for it to
+    /// apply.
+    async fn submit(&self, source: &SigningKey, ready: Transaction) -> Result<String, Error> {
+        let envelope = tx::sign(ready, source, &self.config.passphrase)?;
         let hash = hex_hash(&envelope, &self.config.passphrase)?;
         let response = self.rpc.send_transaction_polling(&envelope).await?;
         if response.status != "SUCCESS" {
@@ -657,13 +806,38 @@ mod tests {
         }
     }
 
+    fn keeper() -> ScAddress {
+        tx::account_sc_address(&SigningKey::from_bytes(&[3u8; 32]))
+    }
+
+    /// The entry simulation records for the keeper when a channel account
+    /// is the transaction source: address credentials, not source-account.
+    fn from_channel(
+        mut entry: SorobanAuthorizationEntry,
+        signer: ScAddress,
+    ) -> SorobanAuthorizationEntry {
+        entry.credentials = SorobanCredentials::Address(stellar_xdr::SorobanAddressCredentials {
+            address: signer,
+            nonce: 7,
+            signature_expiration_ledger: 0,
+            signature: ScVal::Void,
+        });
+        entry
+    }
+
     #[test]
     fn signs_only_the_registry_call() {
         let registry = [1u8; 32];
         let token = [2u8; 32];
         let ok = auth_entry(registry, "execute_batch", vec![]);
-        assert!(check_auth(std::slice::from_ref(&ok), registry, "execute_batch").is_ok());
-        assert!(check_auth(&[], registry, "execute_batch").is_ok());
+        assert!(check_auth(
+            std::slice::from_ref(&ok),
+            registry,
+            "execute_batch",
+            &keeper()
+        )
+        .is_ok());
+        assert!(check_auth(&[], registry, "execute_batch", &keeper()).is_ok());
 
         // A job's target asking to move the keeper's tokens.
         let theft = auth_entry(
@@ -671,20 +845,22 @@ mod tests {
             "execute_batch",
             vec![auth_entry(token, "transfer", vec![]).root_invocation],
         );
-        let err = check_auth(&[theft], registry, "execute_batch").unwrap_err();
+        let err = check_auth(&[theft], registry, "execute_batch", &keeper()).unwrap_err();
         assert!(err.contains("transfer on C"), "{err}");
 
         // Anything rooted elsewhere, or another registry function.
         assert!(check_auth(
             &[ok, auth_entry(token, "transfer", vec![])],
             registry,
-            "execute_batch"
+            "execute_batch",
+            &keeper()
         )
         .is_err());
         assert!(check_auth(
             &[auth_entry(registry, "cancel_job", vec![])],
             registry,
-            "execute_batch"
+            "execute_batch",
+            &keeper()
         )
         .is_err());
     }
@@ -791,6 +967,116 @@ mod tests {
         assert_eq!(keeper_stake(&ScVal::Void), None);
         assert_eq!(i128_of(&i128_val(-5)), Some(-5));
         assert_eq!(i128_of(&i128_val(i128::MAX)), Some(i128::MAX));
+    }
+
+    #[test]
+    fn signs_only_the_registry_call_from_a_channel() {
+        let registry = [1u8; 32];
+        let token = [2u8; 32];
+        // The keeper's own entry, sent by a channel account: fine.
+        let ok = from_channel(auth_entry(registry, "execute_batch", vec![]), keeper());
+        assert!(check_auth(
+            std::slice::from_ref(&ok),
+            registry,
+            "execute_batch",
+            &keeper()
+        )
+        .is_ok());
+
+        // The same theft as above is refused with address credentials too.
+        let theft = from_channel(
+            auth_entry(
+                registry,
+                "execute_batch",
+                vec![auth_entry(token, "transfer", vec![]).root_invocation],
+            ),
+            keeper(),
+        );
+        let err = check_auth(&[theft], registry, "execute_batch", &keeper()).unwrap_err();
+        assert!(err.contains("transfer on C"), "{err}");
+        let elsewhere = from_channel(auth_entry(token, "transfer", vec![]), keeper());
+        assert!(check_auth(
+            &[ok.clone(), elsewhere],
+            registry,
+            "execute_batch",
+            &keeper()
+        )
+        .is_err());
+
+        // An entry someone else would have to sign: the keeper can't, and won't.
+        let other = tx::account_sc_address(&SigningKey::from_bytes(&[4u8; 32]));
+        let err = check_auth(
+            &[from_channel(
+                auth_entry(registry, "execute_batch", vec![]),
+                other,
+            )],
+            registry,
+            "execute_batch",
+            &keeper(),
+        )
+        .unwrap_err();
+        assert!(err.contains("authorization from G"), "{err}");
+    }
+
+    fn map(fields: Vec<(&str, ScVal)>) -> ScVal {
+        ScVal::Map(Some(
+            fields
+                .into_iter()
+                .map(|(k, v)| stellar_xdr::ScMapEntry {
+                    key: ScVal::Symbol(stellar_xdr::ScSymbol(k.try_into().unwrap())),
+                    val: v,
+                })
+                .collect::<Vec<_>>()
+                .try_into()
+                .unwrap(),
+        ))
+    }
+
+    fn i128(n: i128) -> ScVal {
+        ScVal::I128(stellar_xdr::Int128Parts {
+            hi: (n >> 64) as i64,
+            lo: n as u64,
+        })
+    }
+
+    #[test]
+    fn reads_registry_settings() {
+        let native = [8u8; 32];
+        let config = map(vec![
+            (
+                "fee_token",
+                ScVal::Address(ScAddress::Contract(ContractId(Hash(native)))),
+            ),
+            ("min_stake", i128(1_000_000_000)),
+        ]);
+        assert_eq!(
+            settings_from(&config, native),
+            Settings {
+                fee_is_native: true,
+                min_stake: 1_000_000_000
+            }
+        );
+        assert!(!settings_from(&config, [9u8; 32]).fee_is_native);
+        assert_eq!(settings_from(&ScVal::Void, native), Settings::default());
+    }
+
+    #[test]
+    fn reads_the_keepers_standing() {
+        let stats = map(vec![
+            ("eligible", ScVal::Bool(true)),
+            ("executions", ScVal::U32(4)),
+            ("slashed", i128(0)),
+            ("stake", i128(1_050_000_000)),
+        ]);
+        assert_eq!(
+            standing_from(&stats),
+            Some(Standing {
+                stake: 1_050_000_000,
+                slashed: 0,
+                eligible: true
+            })
+        );
+        assert_eq!(standing_from(&ScVal::Void), None);
     }
 
     #[test]

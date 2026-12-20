@@ -7,5 +7,6 @@ pub trait Contract {
     fn set_ready(env: soroban_sdk::Env, ready: bool);
     fn should_run(env: soroban_sdk::Env, job_id: u64) -> bool;
     fn __constructor(env: soroban_sdk::Env, admin: soroban_sdk::Address);
+    fn set_ready_for(env: soroban_sdk::Env, job_id: u64, ready: bool);
 }
 
