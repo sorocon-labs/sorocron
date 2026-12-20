@@ -219,14 +219,18 @@ fn check_baseline(current: &[Row]) -> bool {
         Ok(s) => s,
         Err(e) => {
             println!("::error file=contracts/bench/baseline.json::cannot read baseline ({e}).");
-            println!("Run `cargo run -p sorocron-bench --release -- --write` and commit baseline.json.");
+            println!(
+                "Run `cargo run -p sorocron-bench --release -- --write` and commit baseline.json."
+            );
             return false;
         }
     };
     let baseline: Baseline = match serde_json::from_str(&raw) {
         Ok(b) => b,
         Err(e) => {
-            println!("::error file=contracts/bench/baseline.json::baseline is not valid JSON ({e}).");
+            println!(
+                "::error file=contracts/bench/baseline.json::baseline is not valid JSON ({e})."
+            );
             return false;
         }
     };
@@ -272,7 +276,11 @@ fn check_baseline(current: &[Row]) -> bool {
             ("instructions", b.instructions as f64, c.instructions as f64),
             ("mem", b.mem as f64, c.mem as f64),
             ("read_entries", b.read_entries as f64, c.read_entries as f64),
-            ("write_entries", b.write_entries as f64, c.write_entries as f64),
+            (
+                "write_entries",
+                b.write_entries as f64,
+                c.write_entries as f64,
+            ),
             ("write_bytes", b.write_bytes as f64, c.write_bytes as f64),
             ("fee", b.fee as f64, c.fee as f64),
         ];
@@ -376,7 +384,9 @@ fn usage() {
     println!();
     println!("  (no args)   measure and print the Markdown table");
     println!("  --write     measure and write contracts/bench/baseline.json");
-    println!("  --check     measure and fail if any metric grew more than {MAX_GROWTH_PERCENT:.0}%");
+    println!(
+        "  --check     measure and fail if any metric grew more than {MAX_GROWTH_PERCENT:.0}%"
+    );
 }
 
 fn main() {

@@ -5,7 +5,8 @@
 extern crate std;
 
 use crate::test::*;
-use soroban_sdk::{testutils::Address as _, vec, Address, Vec};
+use crate::types::DataKey;
+use soroban_sdk::{testutils::Address as _, Address, Vec};
 
 const GRACE: u64 = 30;
 
@@ -159,4 +160,43 @@ fn a_keeper_beyond_64_can_be_assigned_a_window() {
         Err(Ok(crate::Error::NotAssignedKeeper))
     );
     s.cron.execute(&target, &id);
+}
+
+#[test]
+fn a_rotation_stored_before_v7_is_read_then_moved_into_pages() {
+    let s = setup();
+    more_keepers(&s, 39); // 40 keepers, more than one page
+    let before = s.cron.active_keepers();
+
+    // Store the rotation the way v6 did: one entry, no pages and no count.
+    s.env.as_contract(&s.cron.address, || {
+        let storage = s.env.storage();
+        for page in 0..2u32 {
+            storage
+                .persistent()
+                .remove(&DataKey::ActiveKeeperPage(page));
+        }
+        storage.instance().remove(&DataKey::ActiveKeeperCount);
+        storage.persistent().set(&DataKey::ActiveKeepers, &before);
+    });
+
+    // Until the rotation changes, reads fall back to the old entry.
+    assert_eq!(s.cron.active_keepers(), before);
+    assert_eq!(s.cron.active_keepers_page(&32, &10).len(), 8);
+    s.cron.set_keeper_windows(&GRACE);
+    let id = s.cron.create_job(&s.owner, &params(&s), &1_000);
+    assert!(s.cron.assigned_keeper(&id).is_some());
+
+    // The next stake moves it into pages, in order, and appends the newcomer.
+    let newcomer = more_keepers(&s, 1).remove(0);
+    let after = s.cron.active_keepers();
+    assert_eq!(after.len(), 41);
+    for i in 0..40u32 {
+        assert_eq!(after.get(i), before.get(i));
+    }
+    assert_eq!(after.get(40), Some(newcomer));
+    s.env.as_contract(&s.cron.address, || {
+        assert!(!s.env.storage().persistent().has(&DataKey::ActiveKeepers));
+        assert!(s.env.storage().instance().has(&DataKey::ActiveKeeperCount));
+    });
 }

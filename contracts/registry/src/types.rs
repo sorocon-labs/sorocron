@@ -251,6 +251,9 @@ pub enum DataKey {
     ActiveKeeperPage(u32),
     /// Total keepers in the assigned-window rotation.
     ActiveKeeperCount,
+    /// The whole rotation in one entry, as v6 and earlier stored it. Read
+    /// until the first change to the rotation moves it into pages.
+    ActiveKeepers,
     /// Present while the admin has halted every job calling this contract.
     HaltedTarget(Address),
     /// Delay set with `set_upgrade_delay`, in seconds.

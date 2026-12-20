@@ -312,12 +312,42 @@ fn remove_page(env: &Env, page: u32) {
     env.storage().persistent().remove(&page_key(page));
 }
 
+/// Whether the rotation is stored in pages. A registry upgraded from v6 or
+/// earlier keeps its rotation in the single `ActiveKeepers` entry until the
+/// first change to it, and reads fall back to that entry until then.
+fn rotation_is_paged(env: &Env) -> bool {
+    env.storage().instance().has(&DataKey::ActiveKeeperCount)
+}
+
+/// The rotation as v6 and earlier stored it: every keeper in one entry.
+fn legacy_rotation(env: &Env) -> Vec<Address> {
+    get_persistent(env, &DataKey::ActiveKeepers).unwrap_or_else(|| Vec::new(env))
+}
+
+/// Moves a rotation stored by v6 or earlier into pages, keeping its order,
+/// and drops the old entry. Does nothing once the rotation is paged.
+fn migrate_legacy_rotation(env: &Env) {
+    if rotation_is_paged(env) {
+        return;
+    }
+    let list = legacy_rotation(env);
+    let count = list.len();
+    let mut start = 0;
+    while start < count {
+        let end = (start + KEEPER_PAGE_SIZE).min(count);
+        set_page(env, start / KEEPER_PAGE_SIZE, &list.slice(start..end));
+        start = end;
+    }
+    env.storage().persistent().remove(&DataKey::ActiveKeepers);
+    set_active_keeper_count(env, count);
+}
+
 /// Total keepers in the rotation.
 pub fn active_keeper_count(env: &Env) -> u32 {
-    env.storage()
-        .instance()
-        .get(&DataKey::ActiveKeeperCount)
-        .unwrap_or(0)
+    match env.storage().instance().get(&DataKey::ActiveKeeperCount) {
+        Some(count) => count,
+        None => legacy_rotation(env).len(),
+    }
 }
 
 fn set_active_keeper_count(env: &Env, count: u32) {
@@ -331,6 +361,9 @@ fn set_active_keeper_count(env: &Env, count: u32) {
 /// it. `assigned_keeper_for` uses this so a run costs the same however many
 /// keepers are staked.
 pub fn active_keeper_at(env: &Env, index: u32) -> Option<Address> {
+    if !rotation_is_paged(env) {
+        return legacy_rotation(env).get(index);
+    }
     if index >= active_keeper_count(env) {
         return None;
     }
@@ -342,6 +375,9 @@ pub fn active_keeper_at(env: &Env, index: u32) -> Option<Address> {
 /// Keepers taking part in assigned windows, in staking order: every page
 /// concatenated. Prefer `active_keepers_page` when there may be many.
 pub fn active_keepers(env: &Env) -> Vec<Address> {
+    if !rotation_is_paged(env) {
+        return legacy_rotation(env);
+    }
     let count = active_keeper_count(env);
     let mut out = Vec::new(env);
     if count == 0 {
@@ -381,8 +417,13 @@ pub fn active_keepers_page(env: &Env, start: u32, limit: u32) -> Vec<Address> {
 /// last page (or opening a new one when it is full). Returns whether it was
 /// added. There is no upper bound on the rotation size.
 pub fn add_active_keeper(env: &Env, keeper: &Address) -> bool {
+    migrate_legacy_rotation(env);
     let count = active_keeper_count(env);
-    let pages = if count == 0 { 0 } else { count.div_ceil(KEEPER_PAGE_SIZE) };
+    let pages = if count == 0 {
+        0
+    } else {
+        count.div_ceil(KEEPER_PAGE_SIZE)
+    };
     for page in 0..pages {
         if get_page(env, page).contains(keeper) {
             return false;
@@ -410,6 +451,7 @@ pub fn add_active_keeper(env: &Env, keeper: &Address) -> bool {
 /// Removes `keeper` from the rotation, keeping the staking order of the rest.
 /// Later entries shift down by one; a page that empties is dropped.
 pub fn remove_active_keeper(env: &Env, keeper: &Address) {
+    migrate_legacy_rotation(env);
     let count = active_keeper_count(env);
     if count == 0 {
         return;
@@ -441,7 +483,11 @@ pub fn remove_active_keeper(env: &Env, keeper: &Address) {
         }
     }
     let new_count = count - 1;
-    let new_pages = if new_count == 0 { 0 } else { new_count.div_ceil(KEEPER_PAGE_SIZE) };
+    let new_pages = if new_count == 0 {
+        0
+    } else {
+        new_count.div_ceil(KEEPER_PAGE_SIZE)
+    };
     for p in 0..pages {
         if p >= new_pages {
             remove_page(env, p);

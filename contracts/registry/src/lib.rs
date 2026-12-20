@@ -1481,7 +1481,7 @@ fn assigned_keeper_for(
     head.copy_from_slice(&digest[..8]);
     let index = (u64::from_be_bytes(head) % count as u64) as u32;
 
-    let chosen = match &mut candidates {
+    let chosen = match &candidates {
         Some(list) => list.get(index)?,
         None => storage::active_keeper_at(env, index)?,
     };
