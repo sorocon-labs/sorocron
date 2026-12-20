@@ -162,6 +162,7 @@ await cron.createJob(
 | `config`, `limits`, `version`, `jobCount`, `getJob`, `getJobs`, `allJobs`, `jobsByOwner`, `getKeeper`, `isDue` | views |
 | `getJobArgs` | a job's arguments as stored (`xdr.ScVal[]`), to pass back to `updateJob` unchanged |
 | `jobExecutions`, `recentExecutions` | one job's runs, newest first, or every job's recent runs, from `JobExecuted` events |
+| `ttlEvents` | when the TTL Guardian last extended a contract, from its `TtlExtended` events |
 | `prepareSet*`, `prepareProposeAdmin`, `prepareProposeUpgrade`, ... | admin functions, as unsigned transactions (see below) |
 
 ## Admin operations
@@ -195,7 +196,6 @@ Pass `tx.xdr` to each signer (Stellar Lab, `stellar tx sign`, a hardware wallet)
 | `prepareProposeUpgrade(wasmHash)`, `prepareApplyUpgrade()`, `prepareCancelUpgrade()`, `prepareSetUpgradeDelay(seconds)` | `propose_upgrade`, `apply_upgrade`, `cancel_upgrade`, `set_upgrade_delay` |
 
 `wasmHash` is the uploaded WASM's hash as 32 bytes or 64 hex characters. Durations and `minStake` are `bigint`; counts and basis points are numbers. A test checks that every function guarded by the admin has a method and that each passes the argument names in `contracts/interfaces/registry.rs`.
-| `ttlEvents` | when the TTL Guardian last extended a contract, from its `TtlExtended` events |
 
 ## Errors
 
