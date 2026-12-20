@@ -65,6 +65,13 @@ for (const raw of page.events) {
 
 The decoders are generated from the contract's interface snapshot by `scripts/gen-events.py` (run by `scripts/contract-snapshots.sh`), and a test fails if the contract declares an event or field the SDK doesn't know.
 
+The TTL Guardian publishes one event, `TtlExtended`, each time a job asks it to extend a contract. `cron.ttlEvents(contract)` reads them for one contract from the network's guardian, filtered on the server and newest first, so a dashboard can show when a contract was last extended; `decodeTtlExtended` decodes one from `fetchEvents`. The event records the requested `threshold` and `extendTo` in ledgers, not whether the TTL moved: the host extends only below the threshold.
+
+```ts
+const [last] = await cron.ttlEvents(myContract, { limit: 1 });
+if (last) console.log(`extended to ${last.extendTo} ledgers on ${last.closedAt}`);
+```
+
 ## Schedule a job
 
 Pass the signing account and a signer. Freighter's `signTransaction` works as is; in Node use `contract.basicNodeSigner(keypair, passphrase).signTransaction`.
@@ -155,6 +162,7 @@ await cron.createJob(
 | `config`, `limits`, `version`, `jobCount`, `getJob`, `getJobs`, `allJobs`, `jobsByOwner`, `getKeeper`, `isDue` | views |
 | `getJobArgs` | a job's arguments as stored (`xdr.ScVal[]`), to pass back to `updateJob` unchanged |
 | `jobExecutions`, `recentExecutions` | one job's runs, newest first, or every job's recent runs, from `JobExecuted` events |
+| `ttlEvents` | when the TTL Guardian last extended a contract, from its `TtlExtended` events |
 | `prepareSet*`, `prepareProposeAdmin`, `prepareProposeUpgrade`, ... | admin functions, as unsigned transactions (see below) |
 
 ## Admin operations

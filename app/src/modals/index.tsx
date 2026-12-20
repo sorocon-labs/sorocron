@@ -4,6 +4,7 @@ import { StrKey } from "@stellar/stellar-sdk";
 import { Modal, TxStatus, useTx } from "../components/Modal";
 import { Icon } from "../components/Icon";
 import { Button, Field, TextInput } from "../components/ui";
+import { useNetwork } from "../state/network";
 import { describe } from "../state/registry";
 import { useWallet } from "../state/wallet";
 
@@ -11,6 +12,7 @@ import { useWallet } from "../state/wallet";
 
 export function ConnectModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { connect } = useWallet();
+  const { network } = useNetwork();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -56,7 +58,16 @@ export function ConnectModal({ open, onClose }: { open: boolean; onClose: () => 
       }
     >
       <ol className="steps-list">
-        <li>Open Freighter and switch the network to <strong>Testnet</strong>.</li>
+        {network.name === "local" ? (
+          <li>
+            Open Freighter and switch to your local network: a custom network with RPC <span className="mono">{network.rpcUrl}</span> and the
+            standalone passphrase.
+          </li>
+        ) : (
+          <li>
+            Open Freighter and switch the network to <strong>{network.label}</strong>.
+          </li>
+        )}
         <li>Fund the account with test XLM from Friendbot if it's new.</li>
         <li>Approve the connection request.</li>
       </ol>

@@ -5,6 +5,7 @@ export {
   unwrapResult,
   type ConnectOptions,
   type JobExecutionsOptions,
+  type TtlEventsOptions,
   type Prepared,
   type Sent,
   type UnsignedTransaction,
@@ -55,6 +56,7 @@ export {
   type FeeRpc,
 } from "./fees.js";
 export * from "./registryEvents.js";
+export { decodeTtlExtended, type TtlExtendedEvent } from "./ttlEvents.js";
 export { LOCAL, MAINNET, TESTNET, type NetworkConfig, type NetworkDefaults } from "./networks.js";
 export type {
   Config,

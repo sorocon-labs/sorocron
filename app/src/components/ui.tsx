@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useId, useState, type ReactNode } from "react";
 import { formatDuration, type JobStatus } from "@sorocron/sdk";
-import { NETWORK } from "../state/registry";
+import { explorerUrl, useNetwork } from "../state/network";
 import { Icon, type IconName } from "./Icon";
 
 // ---------------------------------------------------------------- buttons
@@ -184,12 +184,21 @@ export function short(address: string, head = 4, tail = 4): string {
 /** Shortened address linking to the explorer, with a copy button. */
 export function Address({ value, full = false }: { value: string; full?: boolean }) {
   const [copied, setCopied] = useState(false);
-  const kind = value.startsWith("C") ? "contract" : "account";
+  const { network } = useNetwork();
+  const page = explorerUrl(network, value.startsWith("C") ? "contract" : "account", value);
+  const text = full ? value : short(value, 6, 6);
   return (
     <span className="address">
-      <a href={`${NETWORK.explorer}/${kind}/${value}`} target="_blank" rel="noreferrer">
-        {full ? value : short(value, 6, 6)}
-      </a>
+      {/* A local network has no explorer: just the address. */}
+      {page ? (
+        <a href={page} target="_blank" rel="noreferrer">
+          {text}
+        </a>
+      ) : (
+        <span className="mono" title={value}>
+          {text}
+        </span>
+      )}
       <button
         type="button"
         className="icon-btn icon-btn-xs"
