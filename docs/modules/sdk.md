@@ -8,7 +8,7 @@ Label: `module:sdk`
 
 | Path | What it holds |
 |---|---|
-| `packages/sdk/src/client.ts` | `SoroCron` client: reads, prepared transactions, sending |
+| `packages/sdk/src/client.ts` | `SoroCron` client: reads, prepared transactions, sending, unsigned admin transactions for a multisig |
 | `packages/sdk/src/types.ts` | `Job`, `JobParams`, `JobState`, `Keeper`, `KeeperStats`, `Config`, `Schedule` |
 | `packages/sdk/src/schedule.ts` | `schedule`, `describeSchedule`, `jobStatus`, `runsRemaining`, `depositFor`, `currentFee`, amount formatting |
 | `packages/sdk/src/args.ts` | `arg` and `parseArg` builders for target arguments, `ttlGuardianArgs` |
