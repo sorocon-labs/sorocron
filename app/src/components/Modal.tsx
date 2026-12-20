@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { Sent } from "@sorocron/sdk";
-import { describe, NETWORK, useRegistry } from "../state/registry";
+import { explorerUrl, useNetwork } from "../state/network";
+import { describe, useRegistry } from "../state/registry";
 import { Icon } from "./Icon";
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -161,6 +162,7 @@ export function useTx(): Tx {
 
 /** Inline status for a transaction inside a modal. */
 export function TxStatus({ tx, success }: { tx: Tx; success: string }) {
+  const { network } = useNetwork();
   if (tx.phase === "pending") {
     return (
       <div className="tx-status tx-pending" role="status">
@@ -178,8 +180,8 @@ export function TxStatus({ tx, success }: { tx: Tx; success: string }) {
         <Icon name="check" />
         <div>
           <strong>{success}</strong>
-          {tx.hash && (
-            <a href={`${NETWORK.explorer}/tx/${tx.hash}`} target="_blank" rel="noreferrer">
+          {tx.hash && explorerUrl(network, "tx", tx.hash) && (
+            <a href={explorerUrl(network, "tx", tx.hash)} target="_blank" rel="noreferrer">
               View transaction <Icon name="external" size={13} />
             </a>
           )}

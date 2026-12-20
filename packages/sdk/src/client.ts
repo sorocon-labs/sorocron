@@ -9,11 +9,21 @@
  * Pass `publicKey` and `signTransaction` (Freighter's, or a Keypair) to send
  * transactions; reads work without them.
  */
-import { contract, nativeToScVal, rpc, xdr } from "@stellar/stellar-sdk";
+import { Address, contract, nativeToScVal, rpc, xdr } from "@stellar/stellar-sdk";
 import { checkKeeperAuth } from "./auth.js";
 import { RestoreRequiredError, SoroCronError, parseContractError } from "./errors.js";
 import type { NetworkConfig } from "./networks.js";
-import { fetchEvents, offersTo, toExecution, topicFilter, type EventPage, type Execution, type FetchEventsOptions } from "./events.js";
+import {
+  fetchEvents,
+  offersTo,
+  toExecution,
+  topicFilter,
+  type EventPage,
+  type Execution,
+  type FetchEventsOptions,
+  type RegistryEvent,
+} from "./events.js";
+import { decodeTtlExtended, type TtlExtendedEvent } from "./ttlEvents.js";
 import type { Config, Job, JobParams, JobState, JobUpdate, Keeper, KeeperStats, Limits, PendingUpgrade } from "./types.js";
 import { suggestFee, type FeeSuggestion, type JobCall, type SuggestFeeOptions } from "./fees.js";
 
@@ -61,6 +71,11 @@ export interface JobExecutionsOptions {
   limit?: number;
   /** Events per RPC request (RPC maximum 10,000). Default 1,000. */
   pageSize?: number;
+}
+
+export interface TtlEventsOptions extends JobExecutionsOptions {
+  /** The TTL Guardian to read. Default: the network's `contracts.ttlGuardian`. */
+  guardian?: string;
 }
 
 type Method = (args?: Record<string, unknown>) => Promise<contract.AssembledTransaction<unknown>>;
@@ -306,27 +321,50 @@ export class SoroCron {
    * server's event retention window (hours to a week) are found.
    */
   async jobExecutions(jobId: bigint, options: JobExecutionsOptions = {}): Promise<Execution[]> {
-    const pageSize = options.pageSize ?? 1_000;
     const topics = [topicFilter("job_executed", [nativeToScVal(jobId, { type: "u64" }), "*"])];
-    const runs: Execution[] = [];
+    const runs = (await this.allEvents(this.contractId, topics, options))
+      .map(toExecution)
+      .filter((run): run is Execution => run?.jobId === jobId);
+    return newestFirst(runs, options.limit);
+  }
+
+  /**
+   * When the TTL Guardian last extended `contract` (#224): its
+   * `TtlExtended` events for that contract, newest first. The RPC server
+   * filters by the contract topic, and only events inside its retention
+   * window (hours to a week) are found.
+   */
+  async ttlEvents(contract: string, options: TtlEventsOptions = {}): Promise<TtlExtendedEvent[]> {
+    const guardian = options.guardian ?? this.network.contracts.ttlGuardian;
+    if (!guardian) throw new Error("No TTL Guardian on this network: pass `guardian`.");
+    const topics = [topicFilter("ttl_extended", [Address.fromString(contract).toScVal()])];
+    const extended = (await this.allEvents(guardian, topics, options))
+      .map(decodeTtlExtended)
+      .filter((e): e is TtlExtendedEvent => e?.contract === contract);
+    return newestFirst(extended, options.limit);
+  }
+
+  /** Every event on `contractId` matching `topics`, oldest first, following pages. */
+  private async allEvents(
+    contractId: string,
+    topics: string[][],
+    options: Pick<JobExecutionsOptions, "startLedger" | "pageSize">,
+  ): Promise<RegistryEvent[]> {
+    const limit = options.pageSize ?? 1_000;
+    const events: RegistryEvent[] = [];
     let cursor: string | undefined;
     for (;;) {
-      const page = await this.events(
-        cursor === undefined
-          ? { startLedger: options.startLedger ?? 1, topics, limit: pageSize }
-          : { cursor, topics, limit: pageSize },
+      const page = await fetchEvents(
+        this.server,
+        contractId,
+        cursor === undefined ? { startLedger: options.startLedger ?? 1, topics, limit } : { cursor, topics, limit },
       );
-      for (const event of page.events) {
-        const run = toExecution(event);
-        if (run?.jobId === jobId) runs.push(run);
-      }
+      events.push(...page.events);
       // A short page is the end; a cursor that doesn't move would loop forever.
-      if (page.events.length < pageSize || !page.cursor || page.cursor === cursor) break;
+      if (page.events.length < limit || !page.cursor || page.cursor === cursor) break;
       cursor = page.cursor;
     }
-    // The server returns events oldest first.
-    runs.reverse();
-    return options.limit === undefined ? runs : runs.slice(0, options.limit);
+    return events;
   }
 
   /** Authoritative due check, including the job's resolver. */
@@ -509,3 +547,9 @@ export function unwrapResult<T>(value: unknown): T {
 }
 
 export { SoroCronError };
+
+/** Events arrive oldest first; callers want the newest, `limit` of them. */
+function newestFirst<T>(items: T[], limit: number | undefined): T[] {
+  items.reverse();
+  return limit === undefined ? items : items.slice(0, limit);
+}

@@ -2,12 +2,14 @@ import { describeSchedule, formatAmount, formatDuration, jobStatus } from "@soro
 import { Icon } from "../components/Icon";
 import { Address, Badge, Button, Card, Empty, Facts, PageHeader, Skeleton, Stat, StatusBadge, relative } from "../components/ui";
 import { Link, navigate } from "../router";
+import { useNetwork } from "../state/network";
 import { useNow, useRegistry } from "../state/registry";
 import { useWallet } from "../state/wallet";
 
 export function Overview() {
   const { jobs, config, version, loading, cron } = useRegistry();
   const { account, promptConnect } = useWallet();
+  const { network } = useNetwork();
   const now = useNow();
 
   const statuses = jobs.map((j) => jobStatus(j, now));
@@ -23,7 +25,7 @@ export function Overview() {
     <>
       <PageHeader
         hideActionsOnMobile
-        eyebrow="Stellar testnet"
+        eyebrow={network.name === "local" ? "Local network" : `Stellar ${network.name}`}
         title="Overview"
         description="Scheduled contract calls on Soroban, executed by staked keepers and paid per run."
         actions={
@@ -103,7 +105,11 @@ export function Overview() {
               <span className="howto-n">1</span>
               <div>
                 <strong>Connect Freighter</strong>
-                <p>Switch it to Testnet and fund the account with Friendbot.</p>
+                <p>
+                  {network.name === "local"
+                    ? "Add your local network to it and fund the account with the local Friendbot."
+                    : `Switch it to ${network.label} and fund the account with Friendbot.`}
+                </p>
               </div>
               {account ? (
                 <Badge tone="green">Connected</Badge>
