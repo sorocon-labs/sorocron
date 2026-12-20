@@ -256,6 +256,71 @@ mod test {
         assert_eq!(released_remainder, 500);
         assert_eq!(token_client.balance(&beneficiary), 1000);
     }
+
+    #[test]
+    #[should_panic(expected = "no tokens currently releasable")]
+    fn test_release_before_the_cliff_does_not_release() {
+        let (env, _admin, beneficiary, _token_addr, client) = setup_vesting();
+
+        // 1000 tokens, start 100, cliff 200 (so the cliff opens at 300),
+        // total duration 1000 (so the schedule ends at 1100).
+        client.create_schedule(&beneficiary, &1000, &100, &200, &1000, &true);
+
+        // One second before the cliff opens: nothing is vested and the
+        // resolver declines the run.
+        env.ledger().set_timestamp(299);
+        assert_eq!(client.vested_amount(&beneficiary), 0);
+        assert_eq!(client.releasable_amount(&beneficiary), 0);
+        assert!(!client.should_run_for(&beneficiary));
+
+        // release_vested refuses to pay anything before the cliff.
+        client.release_vested(&beneficiary);
+    }
+
+    #[test]
+    fn test_release_after_the_schedule_ends_pays_the_rest() {
+        let (env, _admin, beneficiary, token_addr, client) = setup_vesting();
+
+        // 1000 tokens, start 100, cliff 200, total duration 1000 (ends 1100).
+        client.create_schedule(&beneficiary, &1000, &100, &200, &1000, &true);
+
+        // Past the end with nothing released yet: the whole total is vested
+        // and releasable, and one release pays it all out.
+        env.ledger().set_timestamp(1200);
+        assert_eq!(client.vested_amount(&beneficiary), 1000);
+        assert_eq!(client.releasable_amount(&beneficiary), 1000);
+        assert!(client.should_run_for(&beneficiary));
+
+        let released = client.release_vested(&beneficiary);
+        assert_eq!(released, 1000);
+        assert_eq!(client.get_schedule(&beneficiary).released_amount, 1000);
+        assert_eq!(client.releasable_amount(&beneficiary), 0);
+        assert!(!client.should_run_for(&beneficiary));
+
+        let token_client = token::Client::new(&env, &token_addr);
+        assert_eq!(token_client.balance(&beneficiary), 1000);
+        assert_eq!(token_client.balance(&client.address), 0);
+    }
+
+    #[test]
+    #[should_panic(expected = "no tokens currently releasable")]
+    fn test_release_twice_in_one_ledger_pays_only_once() {
+        let (env, _admin, beneficiary, token_addr, client) = setup_vesting();
+
+        // 1000 tokens, start 100, cliff 200, total duration 1000 (ends 1100).
+        client.create_schedule(&beneficiary, &1000, &100, &200, &1000, &true);
+
+        // Mid-schedule (elapsed 500 / 1000 = 50%): 500 is releasable.
+        env.ledger().set_timestamp(600);
+        let first = client.release_vested(&beneficiary);
+        assert_eq!(first, 500);
+        let token_client = token::Client::new(&env, &token_addr);
+        assert_eq!(token_client.balance(&beneficiary), 500);
+
+        // No ledger advance: a second call in the same ledger has nothing
+        // left to release and must not pay again.
+        client.release_vested(&beneficiary);
+    }
 }
 
 /// Vesting released by a SoroCron job, end to end through the registry (#19).

@@ -17,7 +17,7 @@ The TypeScript keeper, the CLI and the deploy and demo scripts read environment 
 | Variable | Default | Rust keeper | Notes |
 |---|---|---|---|
 | `STELLAR_SECRET_KEY` | | yes | The staked keeper. Receives fees and signs. Required except for dry runs |
-| `CHANNEL_SECRET_KEYS` | | no | Comma-separated channel accounts that pay network fees, so several batches can be in flight |
+| `CHANNEL_SECRET_KEYS` | | yes | Comma-separated channel accounts that pay network fees, so several batches can be in flight |
 
 ## Execution
 
@@ -31,8 +31,8 @@ The TypeScript keeper, the CLI and the deploy and demo scripts read environment 
 | `MAX_INCLUSION_FEE` | `100000` | yes | Ceiling for that bid, in stroops |
 | `INCLUSION_FEE` | off | Rust only | A fixed inclusion fee bid in stroops instead of `FEE_PERCENTILE`; at most `MAX_INCLUSION_FEE` |
 | `RESYNC_EVERY_TICKS` | `360` | no | Reload every job from scratch, as a safety net for the event index |
-| `MAX_RESTORE_FEE_STROOPS` | off | no | Restore a target's archived state when it costs at most this |
-| `TOPUP_STAKE_TO_XLM` | off | no | Stake up to this whenever the keeper holds less |
+| `MAX_RESTORE_FEE_STROOPS` | off | yes | Restore a target's archived state when it costs at most this |
+| `TOPUP_STAKE_TO_XLM` | off | yes | Stake up to this whenever the keeper holds less |
 
 ## Monitoring and alerts
 
@@ -40,10 +40,10 @@ The TypeScript keeper, the CLI and the deploy and demo scripts read environment 
 |---|---|---|---|
 | `METRICS_PORT` | `9464` (TypeScript), off (Rust) | yes | Serves `/metrics` and `/healthz`. `0` or empty disables |
 | `LOG_FORMAT` | `text` | yes | `json` for one JSON object per line |
-| `MIN_BALANCE_XLM` | `5` | no | Warn when the keeper's or a channel's balance drops below this |
-| `ALERT_WEBHOOK_URL` | | no | Post alerts to a webhook |
-| `ALERT_FORMAT` | `generic` | no | `discord`, `slack` or `generic` |
-| `ALERT_COOLDOWN_MS` | `3600000` | no | Each alert repeats at most once per cooldown |
+| `MIN_BALANCE_XLM` | `5` | yes | Warn when the keeper's or a channel's balance drops below this |
+| `ALERT_WEBHOOK_URL` | | yes | Post alerts to a webhook |
+| `ALERT_FORMAT` | `generic` | yes | `discord`, `slack` or `generic` |
+| `ALERT_COOLDOWN_MS` | `3600000` | yes | Each alert repeats at most once per cooldown |
 | `MONITOR_OWNER` | | no | Whose jobs `sorocron jobs monitor` watches from docker-compose |
 
 ## Deploy script

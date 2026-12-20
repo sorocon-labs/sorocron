@@ -246,7 +246,13 @@ pub enum DataKey {
     OwnerJobs(Address),
     /// `JobState` of a job.
     JobState(u64),
-    /// Keepers taking part in assigned windows, in staking order.
+    /// One page of the assigned-window rotation, up to KEEPER_PAGE_SIZE
+    /// addresses in staking order. Pages 0..ceil(ActiveKeeperCount / 32).
+    ActiveKeeperPage(u32),
+    /// Total keepers in the assigned-window rotation.
+    ActiveKeeperCount,
+    /// The whole rotation in one entry, as v6 and earlier stored it. Read
+    /// until the first change to the rotation moves it into pages.
     ActiveKeepers,
     /// Present while the admin has halted every job calling this contract.
     HaltedTarget(Address),

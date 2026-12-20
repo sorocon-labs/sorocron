@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { RestoreRequiredError, SoroCronError, UnexpectedAuthError, type Prepared } from "@sorocron/sdk";
 import { Quarantine } from "./quarantine.js";
 import { ChannelPool } from "./channels.js";
-import { tick, type BatchClient, type DueSource, type FeeBidder, type TickDeps } from "./tick.js";
+import { formatLine } from "./logger.js";
+import { tick, tickSummaryLine, type BatchClient, type DueSource, type FeeBidder, type TickDeps } from "./tick.js";
 
 const due = (...ids: number[]) => ids.map((id) => ({ id: BigInt(id), feePerRun: 1_000_000n }));
 
@@ -57,6 +58,57 @@ function deps(over: Partial<TickDeps> & Pick<TickDeps, "index" | "channels">): T
   const lines: string[] = [];
   return { fees: fees(), keeper: "GKEEPER", log: (m) => lines.push(m), batchSize: 2, feeIsNative: true, lines, ...over };
 }
+
+describe("tickSummaryLine", () => {
+  const NOW = new Date("2026-10-07T12:00:00.000Z");
+
+  it("logs one summary line per tick, as text and as JSON", async () => {
+    const d = deps({
+      index: index(due(1, 2, 3)),
+      channels: new ChannelPool([channel((id) => id !== 3n)]),
+    });
+    const summary = await tick(d, 1_000n);
+    const line = tickSummaryLine(summary, 1_740);
+
+    expect(formatLine("text", "info", line.text, NOW)).toBe(
+      "[2026-10-07T12:00:00.000Z] tick: 3 due, 2 executed, 1 skipped, 0 unprofitable, 0 failed in 1.7s",
+    );
+    const json = formatLine("json", "info", "tick", NOW, line.fields);
+    expect(json.split("\n")).toHaveLength(1);
+    expect(JSON.parse(json)).toEqual({
+      time: "2026-10-07T12:00:00.000Z",
+      level: "info",
+      msg: "tick",
+      due: 3,
+      executed: 2,
+      skipped: 1,
+      unprofitable: 0,
+      failed: 0,
+      durationMs: 1_740,
+    });
+  });
+
+  it("counts every outcome", () => {
+    const line = tickSummaryLine(
+      {
+        due: 9,
+        batches: 2,
+        executed: 4,
+        skipped: 2,
+        unprofitable: 1,
+        failed: 2,
+        earnedStroops: 0n,
+        restores: 0,
+        restoreFeeStroops: 0n,
+        quarantined: 0,
+        dryRun: 0,
+      },
+      250,
+    );
+    expect(line.text).toBe("tick: 9 due, 4 executed, 2 skipped, 1 unprofitable, 2 failed in 0.3s");
+    expect(line.fields).toEqual({ due: 9, executed: 4, skipped: 2, unprofitable: 1, failed: 2, durationMs: 250 });
+  });
+});
 
 describe("tick", () => {
   it("splits due jobs into batches and executes what simulation says will run", async () => {

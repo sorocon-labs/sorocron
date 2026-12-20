@@ -40,6 +40,17 @@ groups:
           summary: "Over 20% of keeper {{ $labels.instance }}'s runs fail to send"
           description: "Fee bids may be too low, another keeper may be winning the runs, or the RPC is struggling."
 
+      - alert: SoroCronKeeperDueJobsNotExecuted
+        expr: |
+          sorocron_keeper_jobs_due > 0
+            and increase(sorocron_keeper_jobs_total{outcome="executed"}[30m]) == 0
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Keeper {{ $labels.instance }} has due jobs but none are executing"
+          description: "Check MIN_PROFIT_STROOPS, restrictive fee caps such as MAX_INCLUSION_FEE, and whether the job's keeper allowlist includes this keeper."
+
       - alert: SoroCronKeeperLowBalance
         expr: min by (instance, account) (sorocron_keeper_balance_stroops) / 1e7 < 5
         for: 5m

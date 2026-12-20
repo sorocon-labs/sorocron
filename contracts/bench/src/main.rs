@@ -2,7 +2,9 @@
 //! instantiation and real storage sizes are included.
 //!
 //!   stellar contract build
-//!   cargo run -p sorocron-bench --release
+//!   cargo run -p sorocron-bench --release                 # print table
+//!   cargo run -p sorocron-bench --release -- --write      # refresh baseline
+//!   cargo run -p sorocron-bench --release -- --check      # fail on >10% growth
 //!
 //! Prints a Markdown table (docs/costs.md is generated from it). Fees use the
 //! mainnet fee schedule snapshot built into soroban-sdk; see its
@@ -24,6 +26,7 @@ mod counter {
     );
 }
 
+use serde::{Deserialize, Serialize};
 use soroban_sdk::{
     testutils::{Address as _, Ledger},
     token::StellarAssetClient,
@@ -34,6 +37,17 @@ const START: u64 = 1_700_000_000;
 const INTERVAL: u64 = 60;
 const FEE: i128 = 1_000_000;
 
+/// Baseline format version. Bump when the set of metrics or rows changes in a
+/// way that makes an old baseline incomparable.
+const BASELINE_VERSION: u32 = 1;
+
+/// Maximum allowed growth for any metric before `--check` fails.
+const MAX_GROWTH_PERCENT: f64 = 10.0;
+
+/// Where `--write` saves and `--check` reads the checked-in numbers.
+const BASELINE_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/baseline.json");
+
+#[derive(Serialize, Deserialize, Clone)]
 struct Row {
     call: String,
     instructions: i64,
@@ -42,6 +56,14 @@ struct Row {
     write_entries: u32,
     write_bytes: u32,
     fee: i64,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Baseline {
+    version: u32,
+    // `soroban_sdk::Vec` is in scope for the contract calls below, so the
+    // std vector must be named explicitly here and in `run`.
+    rows: std::vec::Vec<Row>,
 }
 
 fn measure(env: &Env, call: &str, rows: &mut std::vec::Vec<Row>) {
@@ -77,7 +99,8 @@ fn params(env: &Env, target: &Address) -> registry::JobParams {
     }
 }
 
-fn main() {
+/// Runs the benchmark and returns the measured rows.
+fn run() -> std::vec::Vec<Row> {
     let env = Env::default();
     env.mock_all_auths();
     env.ledger().set_timestamp(START);
@@ -168,6 +191,10 @@ fn main() {
     cron.due_jobs(&due_start, &50);
     measure(&env, "due_jobs (50 jobs, simulation)", &mut rows);
 
+    rows
+}
+
+fn print_table(rows: &[Row]) {
     println!("| Call | CPU instructions | Memory (bytes) | Entries read | Entries written | Bytes written | Est. fee (stroops) |");
     println!("|---|---:|---:|---:|---:|---:|---:|");
     for r in rows {
@@ -175,5 +202,220 @@ fn main() {
             "| `{}` | {} | {} | {} | {} | {} | {} |",
             r.call, r.instructions, r.mem, r.read_entries, r.write_entries, r.write_bytes, r.fee
         );
+    }
+}
+
+fn write_baseline(rows: &[Row]) -> std::io::Result<()> {
+    let baseline = Baseline {
+        version: BASELINE_VERSION,
+        rows: rows.to_vec(),
+    };
+    let json = serde_json::to_string_pretty(&baseline).expect("serialize baseline");
+    std::fs::write(BASELINE_PATH, format!("{json}\n"))
+}
+
+fn check_baseline(current: &[Row]) -> bool {
+    let raw = match std::fs::read_to_string(BASELINE_PATH) {
+        Ok(s) => s,
+        Err(e) => {
+            println!("::error file=contracts/bench/baseline.json::cannot read baseline ({e}).");
+            println!(
+                "Run `cargo run -p sorocron-bench --release -- --write` and commit baseline.json."
+            );
+            return false;
+        }
+    };
+    let baseline: Baseline = match serde_json::from_str(&raw) {
+        Ok(b) => b,
+        Err(e) => {
+            println!(
+                "::error file=contracts/bench/baseline.json::baseline is not valid JSON ({e})."
+            );
+            return false;
+        }
+    };
+    if baseline.version != BASELINE_VERSION {
+        println!(
+            "::error file=contracts/bench/baseline.json::baseline version {} != expected {BASELINE_VERSION}.",
+            baseline.version
+        );
+        return false;
+    }
+
+    let mut failed = false;
+
+    // Every baseline row must still be measured, and vice versa.
+    for b in &baseline.rows {
+        if !current.iter().any(|c| c.call == b.call) {
+            println!(
+                "::error file=contracts/bench/baseline.json::`{}` is in the baseline but was not measured.",
+                b.call
+            );
+            failed = true;
+        }
+    }
+    for c in current {
+        if !baseline.rows.iter().any(|b| b.call == c.call) {
+            println!(
+                "::error file=contracts/bench/baseline.json::`{}` was measured but is not in the baseline.",
+                c.call
+            );
+            println!("Run `--write` to add it (and explain the new call in the PR).");
+            failed = true;
+        }
+    }
+
+    println!("| Call | Metric | Baseline | Current | Change | Status |");
+    println!("|---|---|---:|---:|---:|---|");
+
+    for c in current {
+        let Some(b) = baseline.rows.iter().find(|b| b.call == c.call) else {
+            continue;
+        };
+        let metrics: [(&str, f64, f64); 6] = [
+            ("instructions", b.instructions as f64, c.instructions as f64),
+            ("mem", b.mem as f64, c.mem as f64),
+            ("read_entries", b.read_entries as f64, c.read_entries as f64),
+            (
+                "write_entries",
+                b.write_entries as f64,
+                c.write_entries as f64,
+            ),
+            ("write_bytes", b.write_bytes as f64, c.write_bytes as f64),
+            ("fee", b.fee as f64, c.fee as f64),
+        ];
+        for (name, old, new) in metrics {
+            let (change, status) = classify(old, new);
+            if status == Status::Fail {
+                failed = true;
+                println!(
+                    "::error file=contracts/bench/baseline.json::`{}` {} grew {:.1}% ({} -> {}), over the {:.0}% budget.",
+                    c.call,
+                    name,
+                    pct(old, new),
+                    old as i64,
+                    new as i64,
+                    MAX_GROWTH_PERCENT
+                );
+            }
+            println!(
+                "| `{}` | {} | {} | {} | {} | {} |",
+                c.call,
+                name,
+                old as i64,
+                new as i64,
+                change,
+                status.label()
+            );
+        }
+    }
+
+    if failed {
+        println!();
+        println!("A registry call got more expensive than the checked-in baseline.");
+        println!("If the increase is intended, refresh the baseline with");
+        println!();
+        println!("    stellar contract build && cargo run -p sorocron-bench --release -- --write");
+        println!();
+        println!("and commit contracts/bench/baseline.json (and update docs/costs.md).");
+    } else {
+        println!();
+        println!(
+            "All {} measured calls are within {:.0}% of the baseline.",
+            current.len(),
+            MAX_GROWTH_PERCENT
+        );
+    }
+    !failed
+}
+
+#[derive(PartialEq)]
+enum Status {
+    Pass,
+    Fail,
+}
+
+impl Status {
+    fn label(&self) -> &'static str {
+        match self {
+            Status::Pass => "ok",
+            Status::Fail => "FAIL",
+        }
+    }
+}
+
+fn pct(old: f64, new: f64) -> f64 {
+    if old == 0.0 {
+        if new == 0.0 {
+            0.0
+        } else {
+            f64::INFINITY
+        }
+    } else {
+        (new - old) / old * 100.0
+    }
+}
+
+fn classify(old: f64, new: f64) -> (String, Status) {
+    if old == 0.0 {
+        // Growing from zero is always a regression: there is no ratio to budget.
+        return if new == 0.0 {
+            ("0.0%".into(), Status::Pass)
+        } else {
+            ("new".into(), Status::Fail)
+        };
+    }
+    let p = (new - old) / old * 100.0;
+    let status = if p > MAX_GROWTH_PERCENT {
+        Status::Fail
+    } else {
+        Status::Pass
+    };
+    let change = if p.is_finite() {
+        format!("{:+.1}%", p)
+    } else {
+        "new".into()
+    };
+    (change, status)
+}
+
+fn usage() {
+    println!("usage: sorocron-bench [--write | --check]");
+    println!();
+    println!("  (no args)   measure and print the Markdown table");
+    println!("  --write     measure and write contracts/bench/baseline.json");
+    println!(
+        "  --check     measure and fail if any metric grew more than {MAX_GROWTH_PERCENT:.0}%"
+    );
+}
+
+fn main() {
+    let arg = std::env::args().nth(1);
+    match arg.as_deref() {
+        None => {
+            let rows = run();
+            print_table(&rows);
+        }
+        Some("--write") => {
+            let rows = run();
+            print_table(&rows);
+            if let Err(e) = write_baseline(&rows) {
+                eprintln!("failed to write {BASELINE_PATH}: {e}");
+                std::process::exit(1);
+            }
+            eprintln!("Wrote {} rows to {BASELINE_PATH}.", rows.len());
+        }
+        Some("--check") => {
+            let rows = run();
+            if !check_baseline(&rows) {
+                std::process::exit(1);
+            }
+        }
+        Some("--help") | Some("-h") => usage(),
+        Some(other) => {
+            eprintln!("unknown argument: {other}");
+            usage();
+            std::process::exit(2);
+        }
     }
 }
