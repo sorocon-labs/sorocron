@@ -18,6 +18,22 @@ the mainnet fee schedule snapshot built into `soroban-sdk` 28
 fees as an upper bound. Re-run it after changing the contracts and paste the
 table below.
 
+### Refresh the cost baseline
+
+`contracts/bench/baseline.json` records what the bench last measured, so CI
+fails when a call gets more than 10% more expensive (issue #190). After an
+intentional contract change, refresh it and commit the diff:
+
+```bash
+stellar contract build
+cargo run -p sorocron-bench --release -- --write
+```
+
+`cargo run -p sorocron-bench --release -- --check` is what CI runs; it prints
+a per-metric delta table and exits non-zero on any regression. A new or
+removed call in the bench is also a failure, so a deliberate change to the
+measured set shows up in review.
+
 ## WASM size budget
 
 CI fails any contract over 60,000 bytes (`bash scripts/contract-snapshots.sh
