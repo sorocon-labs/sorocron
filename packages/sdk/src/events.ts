@@ -52,11 +52,16 @@ export interface FetchEventsOptions {
 }
 
 /**
- * A server-side filter for one event name, for events with `extraTopics`
- * topics after the name (e.g. 1 for `job_owner_proposed`'s job id).
+ * A server-side filter for one event name. `extraTopics` is either how many
+ * topics follow the name, each matching anything (e.g. 1 for
+ * `job_owner_proposed`'s job id), or the topics themselves: an `ScVal` that
+ * must match exactly, or `"*"` for anything. One job's runs, for example:
+ *
+ *   topicFilter("job_executed", [nativeToScVal(7n, { type: "u64" }), "*"])
  */
-export function topicFilter(name: string, extraTopics: number): string[] {
-  return [xdr.ScVal.scvSymbol(name).toXDR("base64"), ...Array<string>(extraTopics).fill("*")];
+export function topicFilter(name: string, extraTopics: number | (xdr.ScVal | "*")[]): string[] {
+  const rest = typeof extraTopics === "number" ? Array<"*">(extraTopics).fill("*") : extraTopics;
+  return [xdr.ScVal.scvSymbol(name).toXDR("base64"), ...rest.map((t) => (t === "*" ? t : t.toXDR("base64")))];
 }
 
 /** Ledgers (about a minute) skipped past the retention start when clamping. */
