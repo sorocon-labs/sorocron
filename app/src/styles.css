@@ -286,6 +286,25 @@ p {
 .theme-toggle {
   margin-left: auto;
 }
+/* The network picker sits in the sidebar's foot, so its list opens upwards. */
+.net-select .select-trigger {
+  height: 26px;
+  padding: 0 4px;
+  gap: 4px;
+  background: transparent;
+  border-color: transparent;
+  color: inherit;
+  font-size: inherit;
+}
+.net-select .select-trigger:hover {
+  border-color: var(--line);
+}
+.net-select .select-list {
+  top: auto;
+  bottom: calc(100% + 4px);
+  color: var(--ink);
+  font-size: 13px;
+}
 .net-dot {
   width: 7px;
   height: 7px;
@@ -1755,6 +1774,10 @@ a.list-row:hover {
   display: grid;
   gap: 4px;
 }
+/* A keeper row has no type picker: number, address, remove. */
+.arg-row.keeper-row {
+  grid-template-columns: 14px minmax(0, 1fr) 32px;
+}
 .add-arg {
   justify-self: start;
   margin-left: -10px;
@@ -2811,6 +2834,10 @@ a.list-row:hover {
   }
   .arg-row > .icon-btn {
     grid-area: del;
+  }
+  .arg-row.keeper-row {
+    grid-template-areas: "i value del";
+    padding-bottom: 0;
   }
   .deposit {
     padding: 16px;
