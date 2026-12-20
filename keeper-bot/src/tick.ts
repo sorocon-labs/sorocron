@@ -91,6 +91,23 @@ export interface TickSummary {
   dryRun: number;
 }
 
+/**
+ * The one line each tick logs, the same in both keepers: a sentence for text
+ * logs, and the counts as fields for JSON (`msg: "tick"`).
+ */
+export function tickSummaryLine(
+  summary: TickSummary,
+  durationMs: number,
+): { text: string; fields: Record<string, number> } {
+  const { due, executed, skipped, unprofitable, failed } = summary;
+  return {
+    text:
+      `tick: ${due} due, ${executed} executed, ${skipped} skipped, ${unprofitable} unprofitable, ` +
+      `${failed} failed in ${(durationMs / 1000).toFixed(1)}s`,
+    fields: { due, executed, skipped, unprofitable, failed, durationMs },
+  };
+}
+
 /** A failure that belongs to one job in the batch, not to the registry or network. */
 class JobProblem extends Error {}
 

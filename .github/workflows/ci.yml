@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   contracts:
     name: Contracts (fmt, clippy, test, wasm)
@@ -70,6 +74,12 @@ jobs:
         # the SDK and the app. Snapshots live in contracts/interfaces; when a
         # change is intended, rerun scripts/contract-snapshots.sh and commit.
         run: bash scripts/contract-snapshots.sh --check
+
+      - name: Resource cost baseline (issue #190)
+        # Fails if any registry call costs more than 10% more than the
+        # checked-in numbers in contracts/bench/baseline.json. Refresh with
+        # `cargo run -p sorocron-bench --release -- --write` (see docs/costs.md).
+        run: cargo run -p sorocron-bench --release -- --check
 
   coverage:
     name: Contract test coverage

@@ -30,6 +30,8 @@ mod test_security;
 mod test_v4;
 #[cfg(test)]
 mod test_v5;
+#[cfg(test)]
+mod test_windows_rotation;
 mod types;
 
 pub use errors::Error;
@@ -59,10 +61,6 @@ pub const MAX_BATCH: u32 = 20;
 /// Maximum length of a job's keeper allowlist.
 pub const MAX_JOB_KEEPERS: u32 = 10;
 
-/// Maximum number of keepers in the assigned-window rotation. Keepers that
-/// stake once it is full can still execute any run after its window.
-pub const MAX_ACTIVE_KEEPERS: u32 = 64;
-
 /// Upper bound for `protocol_fee_bps` (10%).
 pub const MAX_BPS: u32 = 1_000;
 
@@ -88,7 +86,7 @@ const MAX_BPS_SCALE: u64 = 10_000;
 pub const DEFAULT_MAX_FAILURES: u32 = 3;
 
 /// Returned by `version()`. See its doc comment.
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 
 /// Read-only registry limits, in the units used by their corresponding views and settings.
 #[contracttype]
@@ -506,7 +504,7 @@ impl SoroCron {
         info.stake += amount;
         storage::set_keeper(&env, &keeper, &info);
         // Joining the rotation or becoming eligible reassigns some runs.
-        let joined = storage::add_active_keeper(&env, &keeper, MAX_ACTIVE_KEEPERS);
+        let joined = storage::add_active_keeper(&env, &keeper);
         if joined || !was_eligible {
             storage::reset_windows(&env);
         }
@@ -883,7 +881,7 @@ impl SoroCron {
             max_get_jobs_limit: MAX_GET_JOBS_LIMIT,
             max_batch: MAX_BATCH,
             max_job_keepers: MAX_JOB_KEEPERS,
-            max_active_keepers: MAX_ACTIVE_KEEPERS,
+            max_active_keepers: 0,
             max_grace_period: MAX_GRACE_PERIOD,
             max_unbonding_epoch: MAX_UNBONDING_EPOCH,
             max_bps: MAX_BPS,
@@ -929,6 +927,12 @@ impl SoroCron {
     /// Keepers taking part in assigned windows, in the order they staked.
     pub fn active_keepers(env: Env) -> Vec<Address> {
         storage::active_keepers(&env)
+    }
+
+    /// A page of the assigned-window rotation, `start` entries in, at most
+    /// `limit` returned. `limit` is capped at `MAX_GET_JOBS_LIMIT`.
+    pub fn active_keepers_page(env: Env, start: u32, limit: u32) -> Vec<Address> {
+        storage::active_keepers_page(&env, start, limit.min(MAX_GET_JOBS_LIMIT))
     }
 
     /// The keeper reserved for this job's next run, while assigned windows
@@ -1458,11 +1462,12 @@ fn assigned_keeper_for(
     if config.grace_period == 0 {
         return None;
     }
-    let candidates = match &spec.keepers {
-        Some(list) => list.clone(),
-        None => storage::active_keepers(env),
+    let candidates: Option<Vec<Address>> = spec.keepers.clone();
+    let count = match &candidates {
+        Some(list) => list.len(),
+        None => storage::active_keeper_count(env),
     };
-    if candidates.is_empty() {
+    if count == 0 {
         return None;
     }
     let mut seed = [0u8; 12];
@@ -1474,9 +1479,12 @@ fn assigned_keeper_for(
         .to_array();
     let mut head = [0u8; 8];
     head.copy_from_slice(&digest[..8]);
-    let index = (u64::from_be_bytes(head) % candidates.len() as u64) as u32;
+    let index = (u64::from_be_bytes(head) % count as u64) as u32;
 
-    let chosen = candidates.get(index)?;
+    let chosen = match &candidates {
+        Some(list) => list.get(index)?,
+        None => storage::active_keeper_at(env, index)?,
+    };
     let info = storage::get_keeper(env, &chosen)?;
     ensure_active_keeper(config, &info).ok()?;
     Some(chosen)

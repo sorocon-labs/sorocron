@@ -1653,7 +1653,15 @@ dependencies = [
 name = "sorocron-keeper"
 version = "0.3.0"
 dependencies = [
+ "bytes",
  "ed25519-dalek",
+ "futures-util",
+ "http-body-util",
+ "hyper",
+ "hyper-rustls",
+ "hyper-util",
+ "rustls",
+ "rustls-platform-verifier",
  "serde_json",
  "sha2",
  "stellar-rpc-client",

@@ -45,7 +45,9 @@ Why it is built this way, and what was rejected, is in the [decision records](ad
 | `Job(u64)` | persistent | `JobSpec`: owner, target, function, args, interval, schedule, fees, max_runs, end_at, resolver, keeper allowlist, leader job |
 | `JobState(u64)` | persistent | `JobState`: next_run, balance, runs, consecutive failures, active, leader's run count for chained jobs |
 | `Keeper(Address)` | persistent | stake, unbonding_at, executions, total lateness, missed windows, stake slashed before v5 |
-| `ActiveKeepers` | persistent | keepers in the assigned-window rotation, in staking order (max 64) |
+| `ActiveKeeperPage(u32)` | persistent | one page of the assigned-window rotation: up to 32 keepers, in staking order |
+| `ActiveKeeperCount` | instance | number of keepers in the rotation |
+| `ActiveKeepers` | persistent | the whole rotation in one entry, as v6 and earlier stored it; read until the first stake or unbonding after an upgrade moves it into pages |
 | `HaltedTarget(Address)` | persistent | present while the admin has halted a target contract |
 
 A job is split in two entries so that a run rewrites only the small `JobState`, however large the job's arguments are. Before v4 every run rewrote the whole job; measured with `cargo run -p sorocron-bench`, `execute` now writes 15% fewer bytes for a one-argument job, the same amount for a job with 1 KB of arguments, and `execute_batch` of five jobs writes 41% less ([costs](costs.md)). Views return the combined `Job`.
@@ -71,7 +73,7 @@ Time is measured with the ledger timestamp (seconds). Ledgers close about every 
 
 ## Keepers
 
-- `stake` registers a keeper, adds stake and puts it in the assigned-window rotation (up to 64 keepers; later keepers can still run any job after its window). A keeper may execute while `stake >= min_stake` and it is not unbonding.
+- `stake` registers a keeper, adds stake and puts it in the assigned-window rotation, which has no upper bound. A keeper may execute while `stake >= min_stake` and it is not unbonding.
 - `begin_unbonding` immediately removes execution rights, takes the keeper out of the rotation and starts the unbonding timer. With an `unbonding_epoch` set, the timer starts when the current epoch ends, so every keeper unbonding in one epoch is released at the same moment; `withdraw_stakes(keepers)` lets anyone settle a whole epoch in one transaction, paying each keeper its own stake.
 - `withdraw_stake` returns the full stake after the timer ends.
 - `keeper_stats(keeper)` returns executions, average lateness (seconds between a run becoming due and the keeper running it), missed windows, recent lateness and misses, and stake lost to slashing before v5 removed it. Lateness is stored as a running sum, so the record stays a fixed size.
@@ -87,6 +89,8 @@ First come, first served makes the fastest bot win every fee and wastes everyone
 5. An assigned keeper that can't execute (unbonding, or below `min_stake`) is skipped: the run is open to everyone and no miss is recorded.
 
 `grace_period = 0` (the default) keeps first come, first served.
+
+The rotation is stored in pages of 32 addresses plus a count, so it has no upper bound. Picking a run's keeper reads only the count and the one page that holds it, so a run's cost doesn't grow with the rotation. `active_keepers_page(start, limit)` reads it a page at a time. Joining checks every page for a duplicate and leaving rewrites the pages after the keeper that leaves, so those grow with the rotation, but they happen once per keeper rather than once per run.
 
 ### Keeper allowlists
 
@@ -142,6 +146,8 @@ interval: 86400   (check daily)
 ```
 
 Each run requests that the protected contract's **instance and code** TTL reach `extend_to` when it falls below `threshold`; the host only extends when the current TTL is below that threshold. Both values are requested ledger counts, `extend_to` is capped at the network maximum, and the return value and `TtlExtended` event report the request—not whether an extension occurred. The job is paid for like any other, so the protocol never has to run its own bot.
+
+`extend_many` requests the same extension for several contracts in one call (up to 20). It rejects a `threshold` above `extend_to` after capping (`InvalidTtl`), a list longer than 20 (`TooManyContracts`), and a repeated contract address (`DuplicateContract`).
 
 Limitation: a contract can only extend another contract's instance and code, not its persistent storage entries. Contracts that need persistent data kept alive should expose a permissionless `extend_ttl` function that bumps their own entries, and schedule that directly; [`examples/self-extending`](../contracts/examples/self-extending) shows the pattern, with a test that the data lapses when the job is removed.
 

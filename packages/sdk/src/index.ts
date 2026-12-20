@@ -1,4 +1,14 @@
-export { SoroCron, PAGE_SIZE, jobArgs, unwrapResult, type ConnectOptions, type Prepared, type Sent, type UnsignedTransaction } from "./client.js";
+export {
+  SoroCron,
+  PAGE_SIZE,
+  jobArgs,
+  unwrapResult,
+  type ConnectOptions,
+  type JobExecutionsOptions,
+  type Prepared,
+  type Sent,
+  type UnsignedTransaction,
+} from "./client.js";
 export {
   ERRORS,
   RestoreRequiredError,
