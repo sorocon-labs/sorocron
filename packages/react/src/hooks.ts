@@ -5,11 +5,16 @@ import {
   jobStatus,
   leaderboard,
   type Config,
+  type Execution,
   type Job,
+  type JobExecutionsOptions,
+  type JobParams,
   type JobStatus,
   type Keeper,
   type KeeperStats,
   type LeaderboardRow,
+  type Sent,
+  type SoroCron,
 } from "@sorocron/sdk";
 import { useSoroCron, type SoroCronClient } from "./context.js";
 
@@ -23,17 +28,19 @@ export interface Polled<T> {
   refresh: () => void;
 }
 
+const toError = (err: unknown) => (err instanceof Error ? err : new Error(String(err)));
+
 /**
- * Loads `fetch(client)` and reloads it every `refreshMs`. Skips while the
- * client is connecting or `fetch` is null. Keeps the last good value when a
- * reload fails.
+ * Loads `fetch(client)` and reloads it every `refreshMs`, and right away
+ * after a transaction hook succeeds. Skips while the client is connecting or
+ * `fetch` is null. Keeps the last good value when a reload fails.
  */
 export function usePolled<T>(
   fetch: ((client: SoroCronClient) => Promise<T>) | null,
   deps: readonly unknown[],
   refreshMs?: number,
 ): Polled<T> {
-  const { client, error: connectError, refreshMs: defaultMs } = useSoroCron();
+  const { client, error: connectError, refreshMs: defaultMs, revision } = useSoroCron();
   const [data, setData] = useState<T>();
   const [error, setError] = useState<Error>();
   const [loading, setLoading] = useState(true);
@@ -51,7 +58,7 @@ export function usePolled<T>(
           setData(value);
           setError(undefined);
         })
-        .catch((err) => !cancelled && setError(err instanceof Error ? err : new Error(String(err))))
+        .catch((err) => !cancelled && setError(toError(err)))
         .finally(() => !cancelled && setLoading(false));
     void load();
     const timer = setInterval(load, refreshMs ?? defaultMs);
@@ -60,7 +67,7 @@ export function usePolled<T>(
       clearInterval(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client, refreshMs, defaultMs, tick, fetch === null, ...deps]);
+  }, [client, refreshMs, defaultMs, tick, revision, fetch === null, ...deps]);
 
   const refresh = useCallback(() => setTick((t) => t + 1), []);
   return { data, error: error ?? connectError, loading: loading && !connectError, refresh };
@@ -147,6 +154,135 @@ export function useLeaderboard(options: { refreshMs?: number } = {}): {
     options.refreshMs ?? 60_000,
   );
   return { rows, loading, error, refresh };
+}
+
+/**
+ * One job's runs, newest first, from the RPC server's retained
+ * `JobExecuted` events. Needs a client with `jobExecutions`, which
+ * `SoroCron` has.
+ *
+ * ```tsx
+ * const { data: runs } = useJobExecutions(7n, { limit: 20 });
+ * ```
+ */
+export function useJobExecutions(
+  jobId: bigint | undefined,
+  options: JobExecutionsOptions & { refreshMs?: number } = {},
+): Polled<Execution[]> {
+  const { refreshMs, startLedger, limit, pageSize } = options;
+  return usePolled(
+    jobId === undefined
+      ? null
+      : async (c) => {
+          if (!c.jobExecutions) throw new Error("This SoroCron client can't read a job's runs (no jobExecutions)");
+          return c.jobExecutions(jobId, { startLedger, limit, pageSize });
+        },
+    [jobId?.toString(), startLedger, limit, pageSize],
+    refreshMs ?? 60_000,
+  );
+}
+
+/** A transaction hook's state; see `useCreateJob`. */
+export interface Mutation<Args extends unknown[], T> {
+  /**
+   * Simulates, signs and sends the transaction. Resolves with its hash and
+   * result, or `undefined` when it failed (see `error`), so it can be called
+   * from an event handler without a `catch`.
+   */
+  run: (...args: Args) => Promise<Sent<T> | undefined>;
+  /** True while a transaction is being simulated, signed or sent. */
+  pending: boolean;
+  /** Why the last call failed; cleared when the next call starts. */
+  error: Error | undefined;
+  /** Hash of the last successful transaction. */
+  hash: string | undefined;
+  /** What the last successful transaction returned, e.g. the new job's id. */
+  result: T | undefined;
+}
+
+type Writes = "createJob" | "fundJob" | "setJobActive" | "cancelJob";
+
+interface MutationState<T> {
+  pending: boolean;
+  error?: Error;
+  hash?: string;
+  result?: T;
+}
+
+/**
+ * Sends `client[method](...args)` and tracks it. After a success every
+ * polled hook reloads, so balances, statuses and job lists catch up without
+ * waiting for their next poll. Only the latest call updates the state.
+ */
+function useMutation<M extends Writes>(
+  method: M,
+): Mutation<Parameters<SoroCron[M]>, Awaited<ReturnType<SoroCron[M]>>["result"]> {
+  type Args = Parameters<SoroCron[M]>;
+  type Result = Awaited<ReturnType<SoroCron[M]>>["result"];
+  const { client, invalidate } = useSoroCron();
+  const [state, setState] = useState<MutationState<Result>>({ pending: false });
+  const latest = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const run = useCallback(
+    async (...args: Args): Promise<Sent<Result> | undefined> => {
+      const call = ++latest.current;
+      const current = () => mounted.current && call === latest.current;
+      setState((s) => ({ ...s, pending: true, error: undefined }));
+      try {
+        if (!client) throw new Error("SoroCron is still connecting");
+        const send = client[method] as ((...a: Args) => Promise<Sent<Result>>) | undefined;
+        if (typeof send !== "function") {
+          throw new Error(`This SoroCron client can't send transactions (no ${method}); pass a wallet to SoroCronProvider`);
+        }
+        const sent = await send.apply(client, args);
+        invalidate();
+        if (current()) setState({ pending: false, hash: sent.hash, result: sent.result });
+        return sent;
+      } catch (err) {
+        if (current()) setState((s) => ({ ...s, pending: false, error: toError(err) }));
+        return undefined;
+      }
+    },
+    [client, invalidate, method],
+  );
+
+  return { run, pending: state.pending, error: state.error, hash: state.hash, result: state.result };
+}
+
+/**
+ * Creates a job; `result` is its id. The client's wallet becomes the owner
+ * and pays the deposit.
+ *
+ * ```tsx
+ * const create = useCreateJob();
+ * <button disabled={create.pending} onClick={() => create.run(params, parseAmount("10"))}>Create</button>
+ * {create.error && <p>{create.error.message}</p>}
+ * ```
+ */
+export function useCreateJob(): Mutation<[params: JobParams, deposit: bigint], bigint> {
+  return useMutation("createJob");
+}
+
+/** Adds to a job's balance; `result` is the new balance. */
+export function useFundJob(): Mutation<[jobId: bigint, amount: bigint], bigint> {
+  return useMutation("fundJob");
+}
+
+/** Pauses (`false`) or resumes (`true`) a job. */
+export function useSetJobActive(): Mutation<[jobId: bigint, active: boolean], void> {
+  return useMutation("setJobActive");
+}
+
+/** Cancels a job; `result` is the refunded balance. */
+export function useCancelJob(): Mutation<[jobId: bigint], bigint> {
+  return useMutation("cancelJob");
 }
 
 /** Unix seconds, updated every second. */

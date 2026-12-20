@@ -7,6 +7,7 @@ use ed25519_dalek::SigningKey;
 use stellar_strkey::{ed25519, Contract, Strkey};
 
 use crate::fees::{self, MIN_FEE};
+use crate::topup::STROOPS_PER_XLM;
 
 pub const TESTNET_PASSPHRASE: &str = "Test SDF Network ; September 2015";
 pub const MAINNET_PASSPHRASE: &str = "Public Global Stellar Network ; September 2015";
@@ -50,6 +51,12 @@ pub struct Config {
     pub max_cost_per_job: i128,
     /// Output format for log lines (`text` or `json`).
     pub log_format: LogFormat,
+    /// Restore archived state a batch needs when the restore's resource fee
+    /// is at most this, in stroops. 0 never restores.
+    pub max_restore_fee: i128,
+    /// Stake to hold, in stroops: before each tick the keeper stakes up to
+    /// this whenever it holds less. 0 turns top-ups off.
+    pub top_up_stake_to: i128,
 }
 
 #[derive(Debug)]
@@ -173,6 +180,38 @@ pub fn parse_fee_settings(
     })
 }
 
+/// An amount of XLM such as `100` or `12.5`, in stroops, read exactly (no
+/// floating point). Unset or empty is 0.
+pub fn parse_xlm(name: &str, raw: Option<&str>) -> Result<i128, ConfigError> {
+    let Some(v) = raw.map(str::trim).filter(|v| !v.is_empty()) else {
+        return Ok(0);
+    };
+    let bad = || {
+        ConfigError(format!(
+            "{name} must be an amount of XLM with at most 7 decimals (got {v})"
+        ))
+    };
+    let (whole, fraction) = v.split_once('.').unwrap_or((v, ""));
+    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    if (whole.is_empty() && fraction.is_empty())
+        || !digits(whole)
+        || !digits(fraction)
+        || fraction.len() > 7
+    {
+        return Err(bad());
+    }
+    let whole: i128 = if whole.is_empty() {
+        0
+    } else {
+        whole.parse().map_err(|_| bad())?
+    };
+    let fraction: i128 = format!("{fraction:0<7}").parse().map_err(|_| bad())?;
+    whole
+        .checked_mul(STROOPS_PER_XLM)
+        .and_then(|stroops| stroops.checked_add(fraction))
+        .ok_or_else(bad)
+}
+
 pub fn parse_log_format(raw: Option<&str>) -> LogFormat {
     match raw.map(str::trim) {
         Some(v) if v.eq_ignore_ascii_case("json") => LogFormat::Json,
@@ -229,6 +268,12 @@ impl Config {
             }
         };
         let log_format = parse_log_format(env::var("LOG_FORMAT").ok().as_deref());
+        let max_restore_fee = number("MAX_RESTORE_FEE_STROOPS", 0)?;
+        if max_restore_fee < 0 {
+            return err(format!(
+                "MAX_RESTORE_FEE_STROOPS can't be negative (got {max_restore_fee})"
+            ));
+        }
         Ok(Config {
             network,
             rpc_urls,
@@ -247,6 +292,11 @@ impl Config {
                 .map_err(|_| ConfigError("METRICS_PORT must be a port number".into()))?,
             max_cost_per_job: number("MAX_COST_PER_JOB_STROOPS", 10_000_000)?,
             log_format,
+            max_restore_fee,
+            top_up_stake_to: parse_xlm(
+                "TOPUP_STAKE_TO_XLM",
+                env::var("TOPUP_STAKE_TO_XLM").ok().as_deref(),
+            )?,
         })
     }
 }
@@ -334,6 +384,22 @@ mod tests {
         // A fixed bid can't exceed the ceiling the fee alert compares it with.
         let above = parse_fee_settings(Some("200000"), None, None).unwrap_err();
         assert!(above.0.contains("above MAX_INCLUSION_FEE"), "{above}");
+    }
+
+    #[test]
+    fn reads_xlm_amounts_exactly() {
+        let xlm = |raw| parse_xlm("TOPUP_STAKE_TO_XLM", raw);
+        assert_eq!(xlm(None).unwrap(), 0);
+        assert_eq!(xlm(Some(" ")).unwrap(), 0);
+        assert_eq!(xlm(Some("100")).unwrap(), 1_000_000_000);
+        assert_eq!(xlm(Some("12.5")).unwrap(), 125_000_000);
+        assert_eq!(xlm(Some("0.0000001")).unwrap(), 1);
+        assert_eq!(xlm(Some(".5")).unwrap(), 5_000_000);
+        assert_eq!(xlm(Some("7.")).unwrap(), 70_000_000);
+        for bad in ["-1", "1.00000001", "abc", ".", "1e3", "1,5"] {
+            let e = xlm(Some(bad)).unwrap_err();
+            assert!(e.0.contains("TOPUP_STAKE_TO_XLM"), "{bad}: {e}");
+        }
     }
 
     #[test]

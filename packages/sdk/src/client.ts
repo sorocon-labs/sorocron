@@ -9,7 +9,7 @@
  * Pass `publicKey` and `signTransaction` (Freighter's, or a Keypair) to send
  * transactions; reads work without them.
  */
-import { contract, rpc, xdr } from "@stellar/stellar-sdk";
+import { contract, nativeToScVal, rpc, xdr } from "@stellar/stellar-sdk";
 import { checkKeeperAuth } from "./auth.js";
 import { RestoreRequiredError, SoroCronError, parseContractError } from "./errors.js";
 import type { NetworkConfig } from "./networks.js";
@@ -45,8 +45,23 @@ export interface Prepared<T> {
   send(): Promise<Sent<T>>;
 }
 
-/** Fallback page size for registries without `limits()`. */
+/**
+ * Fallback page size for registries without `limits()`. It mirrors
+ * `MAX_GET_JOBS_LIMIT` in contracts/registry/src/lib.rs, the most `get_jobs`
+ * returns in one call: if it were larger, `getJobs` would silently return
+ * fewer jobs than asked and `allJobs` could skip some. `client.test.ts`
+ * fails when the two differ. Registries with `limits()` report their own.
+ */
 export const PAGE_SIZE = 50;
+
+export interface JobExecutionsOptions {
+  /** First ledger to search. Default: as far back as the RPC server keeps events. */
+  startLedger?: number;
+  /** Return at most this many runs, the newest ones. Default: every run found. */
+  limit?: number;
+  /** Events per RPC request (RPC maximum 10,000). Default 1,000. */
+  pageSize?: number;
+}
 
 type Method = (args?: Record<string, unknown>) => Promise<contract.AssembledTransaction<unknown>>;
 
@@ -282,6 +297,36 @@ export class SoroCron {
   async recentExecutions(options: Omit<FetchEventsOptions, "names"> = {}): Promise<Execution[]> {
     const page = await this.events({ ...options, names: ["job_executed"] });
     return page.events.map(toExecution).filter((x): x is Execution => x !== undefined);
+  }
+
+  /**
+   * One job's `JobExecuted` receipts, newest first. The RPC server filters by
+   * the job id topic, so other jobs' events are never downloaded, and pages
+   * are followed until the server has nothing newer. Only runs inside the
+   * server's event retention window (hours to a week) are found.
+   */
+  async jobExecutions(jobId: bigint, options: JobExecutionsOptions = {}): Promise<Execution[]> {
+    const pageSize = options.pageSize ?? 1_000;
+    const topics = [topicFilter("job_executed", [nativeToScVal(jobId, { type: "u64" }), "*"])];
+    const runs: Execution[] = [];
+    let cursor: string | undefined;
+    for (;;) {
+      const page = await this.events(
+        cursor === undefined
+          ? { startLedger: options.startLedger ?? 1, topics, limit: pageSize }
+          : { cursor, topics, limit: pageSize },
+      );
+      for (const event of page.events) {
+        const run = toExecution(event);
+        if (run?.jobId === jobId) runs.push(run);
+      }
+      // A short page is the end; a cursor that doesn't move would loop forever.
+      if (page.events.length < pageSize || !page.cursor || page.cursor === cursor) break;
+      cursor = page.cursor;
+    }
+    // The server returns events oldest first.
+    runs.reverse();
+    return options.limit === undefined ? runs : runs.slice(0, options.limit);
   }
 
   /** Authoritative due check, including the job's resolver. */

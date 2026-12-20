@@ -28,6 +28,26 @@ cargo run --release -- --dry-run --once # simulate only, never send
 | `METRICS_PORT` | off; set it to serve `/metrics` and `/healthz` |
 | `LOG_FORMAT` | `text`; set to `json` for one JSON object per line |
 | `MAX_COST_PER_JOB_STROOPS` | `10000000`: when jobs pay in another token, the most network cost per job it accepts |
+| `MAX_RESTORE_FEE_STROOPS` | `0` (off): restore archived state a batch needs when the restore's resource fee is at most this |
+| `TOPUP_STAKE_TO_XLM` | `0` (off): before each tick, stake up to this many XLM whenever the keeper holds less |
+
+When a job's target (or its resolver) has archived state, the batch's
+simulation asks for a restore first. With `MAX_RESTORE_FEE_STROOPS` set and
+the restore's resource fee at or below it, the keeper sends the
+`RestoreFootprint` from the simulation's restore preamble, logs
+`restored archived state for ~N stroops`, and simulates the batch again.
+Otherwise the job that needs it is found and set aside like any job that
+stops its batch, with the reason in the log, so it doesn't hold up the
+others. A dry run only logs what it would restore. Restores count in
+`sorocron_keeper_restores_total` and their fees in
+`sorocron_keeper_restore_fees_stroops_total`, as in the TypeScript keeper.
+
+With `TOPUP_STAKE_TO_XLM` set, the keeper reads its stake before every tick
+(the first one included) and stakes the difference when it holds less, for
+example after the admin raises the minimum, logging `topped up stake by 60
+XLM to 100 XLM`. It does nothing while unbonding, since the registry refuses
+new stake then, and never in a dry run. A failed top-up is logged as a
+warning and the tick goes ahead.
 
 Before signing, it checks the transaction authorizes nothing but
 `registry.execute_batch`: a job's target that asks for the keeper's own
@@ -108,8 +128,8 @@ Kubernetes CronJobs can treat a non-zero exit as a failed pass.
 | Channel accounts for parallel sends | Yes | No |
 | Several RPC endpoints with failover | Yes | Yes |
 | Webhook alerts | Yes | No |
-| Restoring archived state | Yes, up to `MAX_RESTORE_FEE_STROOPS` | No |
-| Stake top-ups | Yes | No |
+| Restoring archived state | Yes, up to `MAX_RESTORE_FEE_STROOPS` | Yes, up to `MAX_RESTORE_FEE_STROOPS` |
+| Stake top-ups | Yes | Yes, `TOPUP_STAKE_TO_XLM` |
 | `--dry-run` | No | Yes |
 
 ```bash
