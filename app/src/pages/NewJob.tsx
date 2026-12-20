@@ -4,9 +4,7 @@ import {
   describeSchedule,
   formatAmount,
   formatDuration,
-  parseAmount,
   parseArg,
-  schedule as sched,
   ttlGuardianArgs,
   type ArgType,
   type FeeSuggestion,
@@ -17,26 +15,24 @@ import { DatePicker, formatDateTime } from "../components/DatePicker";
 import { Icon, type IconName } from "../components/Icon";
 import { Modal, TxStatus, useTx } from "../components/Modal";
 import { Select, type Option } from "../components/Select";
-import { Button, Disclosure, Field, PageHeader, Segmented, Switch, TextInput } from "../components/ui";
+import { Button, Disclosure, Field, PageHeader, Switch, TextInput } from "../components/ui";
 import { Link } from "../router";
-import { NETWORK, useRegistry } from "../state/registry";
+import { useNetwork } from "../state/network";
+import { useRegistry } from "../state/registry";
 import { useWallet } from "../state/wallet";
+import {
+  NEW_SCHEDULE,
+  KeeperFields,
+  ScheduleFields,
+  checkFees,
+  checkKeepers,
+  checkLimits,
+  checkSchedule,
+  type KeeperRow,
+  type ScheduleForm,
+} from "./jobForm";
 
 type Template = "counter" | "guardian" | "custom";
-type Unit = "minutes" | "hours" | "days";
-type Cadence = "interval" | "daily" | "weekly";
-const HOURS: Option<string>[] = Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: String(h).padStart(2, "0") }));
-const MINUTES: Option<string>[] = Array.from({ length: 12 }, (_, i) => ({ value: String(i * 5), label: String(i * 5).padStart(2, "0") }));
-const WEEKDAYS: Option<string>[] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].map((d, i) => ({
-  value: String(i),
-  label: d,
-}));
-const UNIT_SECONDS: Record<Unit, number> = { minutes: 60, hours: 3_600, days: 86_400 };
-const UNITS: Option<Unit>[] = [
-  { value: "minutes", label: "minutes" },
-  { value: "hours", label: "hours" },
-  { value: "days", label: "days" },
-];
 const ARG_TYPES: Option<ArgType>[] = (
   [
     ["u32", "Unsigned 32-bit"],
@@ -75,6 +71,7 @@ interface ArgRow {
 export function NewJob() {
   const { cron, config } = useRegistry();
   const { account, promptConnect } = useWallet();
+  const { network } = useNetwork();
   const [step, setStep] = useState(0);
   const [attempted, setAttempted] = useState(false);
 
@@ -84,17 +81,13 @@ export function NewJob() {
   const [args, setArgs] = useState<ArgRow[]>([]);
   const [guarded, setGuarded] = useState("");
 
-  const [every, setEvery] = useState("1");
-  const [unit, setUnit] = useState<Unit>("hours");
+  const [when, setWhen] = useState<ScheduleForm>(NEW_SCHEDULE);
   const [startAt, setStartAt] = useState<Date | null>(null);
   const [endAt, setEndAt] = useState<Date | null>(null);
   const [limitRuns, setLimitRuns] = useState(false);
   const [maxRuns, setMaxRuns] = useState("");
   const [resolver, setResolver] = useState("");
-  const [cadence, setCadence] = useState<Cadence>("interval");
-  const [hour, setHour] = useState("12");
-  const [minute, setMinute] = useState("0");
-  const [weekday, setWeekday] = useState("0");
+  const [keeperRows, setKeeperRows] = useState<KeeperRow[]>([]);
   const [afterJob, setAfterJob] = useState("");
   const [rampFee, setRampFee] = useState(false);
   const [maxFee, setMaxFee] = useState("");
@@ -106,6 +99,15 @@ export function NewJob() {
   const [newId, setNewId] = useState<bigint>();
   const tx = useTx();
 
+  // The example templates need the network's example counter and TTL
+  // Guardian; a local deployment may have neither (#225).
+  const templates = TEMPLATES.filter(
+    (t) => (t.value !== "counter" || network.contracts.counter) && (t.value !== "guardian" || network.contracts.ttlGuardian),
+  );
+  useEffect(() => {
+    if (!templates.some((t) => t.value === template)) setTemplate("custom");
+  }, [templates, template]);
+
   // ---------------------------------------------------------- validation
 
   const action = useMemo(() => {
@@ -114,11 +116,11 @@ export function NewJob() {
     let jobTarget = target.trim();
     let jobFn = fn.trim();
     if (template === "counter") {
-      jobTarget = NETWORK.contracts.counter ?? "";
+      jobTarget = network.contracts.counter ?? "";
       jobFn = "increment";
       encoded = [parseArg("u32", "1")];
     } else if (template === "guardian") {
-      jobTarget = NETWORK.contracts.ttlGuardian;
+      jobTarget = network.contracts.ttlGuardian;
       jobFn = "extend";
       if (!StrKey.isValidContract(guarded.trim())) errors.guarded = "Enter a contract address starting with C.";
       else encoded = ttlGuardianArgs(guarded.trim());
@@ -141,59 +143,35 @@ export function NewJob() {
       }
     }
     return { errors, target: jobTarget, fn: jobFn, encoded };
-  }, [template, target, fn, args, guarded, config]);
+  }, [template, target, fn, args, guarded, config, network]);
 
   const plan = useMemo(() => {
-    const errors: Record<string, string> = {};
-    const n = Number(every);
-    let interval = 0n;
-    let period = 0n;
-    let jobSchedule = sched.interval();
-    if (cadence === "interval") {
-      interval = BigInt(Math.round((Number.isFinite(n) ? n : 0) * UNIT_SECONDS[unit]));
-      period = interval;
-      if (!(n > 0)) errors.every = "Enter a number above zero.";
-      else if (config && config.min_interval > 0n && interval < config.min_interval) {
-        errors.every = `The registry's minimum is ${formatDuration(config.min_interval)}.`;
-      }
-    } else if (cadence === "daily") {
-      jobSchedule = sched.daily(Number(hour), Number(minute));
-      period = 86_400n;
-    } else {
-      jobSchedule = sched.weekly(Number(weekday), Number(hour), Number(minute));
-      period = 604_800n;
-    }
+    const timing = checkSchedule(when, config);
+    const limits = checkLimits({ limitRuns, maxRuns, endAt, startAt, resolver });
+    const allowed = checkKeepers(keeperRows);
+    const errors: Record<string, string> = { ...timing.errors, ...limits.errors, ...allowed.errors };
     const after = afterJob.trim();
     if (after && !/^\d+$/.test(after)) errors.after = "Enter a job id, like 12.";
-    const runs = limitRuns ? Number(maxRuns) : 0;
-    if (limitRuns && !(Number.isInteger(runs) && runs > 0)) errors.maxRuns = "Enter a whole number above zero.";
-    if (endAt && endAt.getTime() <= (startAt ?? new Date()).getTime()) errors.endAt = "Must be after the first run.";
-    if (resolver.trim() && !StrKey.isValidContract(resolver.trim())) errors.resolver = "Enter a contract address starting with C.";
-    return { errors, interval, period, schedule: jobSchedule, maxRuns: runs, after: after ? BigInt(after) : undefined };
-  }, [cadence, every, unit, hour, minute, weekday, afterJob, limitRuns, maxRuns, startAt, endAt, resolver, config]);
+    return {
+      errors,
+      interval: timing.interval,
+      period: timing.period,
+      schedule: timing.schedule,
+      maxRuns: limits.maxRuns,
+      endAt: limits.endAt,
+      resolver: limits.resolver,
+      keepers: allowed.keepers,
+      after: after ? BigInt(after) : undefined,
+    };
+  }, [when, afterJob, limitRuns, maxRuns, startAt, endAt, resolver, keeperRows, config]);
 
   const funding = useMemo(() => {
-    const errors: Record<string, string> = {};
-    let feePerRun = 0n;
-    try {
-      feePerRun = parseAmount(fee);
-      if (feePerRun <= 0n) errors.fee = "Enter an amount above zero.";
-    } catch (err) {
-      errors.fee = (err as Error).message;
-    }
-    let maxFeePerRun = 0n;
-    if (rampFee) {
-      try {
-        maxFeePerRun = parseAmount(maxFee);
-        if (maxFeePerRun < feePerRun) errors.maxFee = "Must be at least the fee per run.";
-      } catch (err) {
-        errors.maxFee = (err as Error).message;
-      }
-    }
+    const fees = checkFees(fee, rampFee, maxFee);
+    const errors: Record<string, string> = { ...fees.errors };
     const runs = Number(prepaid);
     if (!(Number.isInteger(runs) && runs > 0)) errors.prepaid = "Prepay at least one run.";
-    const deposit = !errors.fee && !errors.prepaid ? depositFor(runs, feePerRun) : 0n;
-    return { errors, feePerRun, maxFeePerRun, runs, deposit };
+    const deposit = !errors.fee && !errors.prepaid ? depositFor(runs, fees.feePerRun) : 0n;
+    return { errors, feePerRun: fees.feePerRun, maxFeePerRun: fees.maxFeePerRun, runs, deposit };
   }, [fee, prepaid, rampFee, maxFee]);
 
   const stepErrors = [action.errors, plan.errors, funding.errors, {}];
@@ -230,8 +208,9 @@ export function NewJob() {
     fee_per_run: funding.feePerRun,
     max_fee_per_run: funding.maxFeePerRun,
     max_runs: plan.maxRuns,
-    end_at: endAt ? BigInt(Math.floor(endAt.getTime() / 1000)) : 0n,
-    resolver: resolver.trim() || undefined,
+    end_at: plan.endAt,
+    resolver: plan.resolver,
+    keepers: plan.keepers,
     after: plan.after,
   };
   const scheduleText = describeSchedule({ schedule: plan.schedule, interval: plan.period });
@@ -297,7 +276,7 @@ export function NewJob() {
           {step === 0 && (
             <div className="form">
               <div className="choice-grid" role="radiogroup" aria-label="Job type">
-                {TEMPLATES.map((t) => (
+                {templates.map((t) => (
                   <button
                     key={t.value}
                     type="button"
@@ -376,7 +355,7 @@ export function NewJob() {
                 <div className="callout">
                   <Icon name="info" size={16} />
                   <span>
-                    Calls <span className="mono">increment(1)</span> on the example counter at <span className="mono">{NETWORK.contracts.counter?.slice(0, 6)}…</span>. Useful for
+                    Calls <span className="mono">increment(1)</span> on the example counter at <span className="mono">{network.contracts.counter?.slice(0, 6)}…</span>. Useful for
                     trying the flow before automating your own contract.
                   </span>
                 </div>
@@ -386,39 +365,7 @@ export function NewJob() {
 
           {step === 1 && (
             <div className="form">
-              <div className="field">
-                <span className="field-label">How often</span>
-                <Segmented
-                  label="How often"
-                  value={cadence}
-                  onChange={setCadence}
-                  options={[
-                    { value: "interval", label: "Every interval" },
-                    { value: "daily", label: "Daily" },
-                    { value: "weekly", label: "Weekly" },
-                  ]}
-                />
-              </div>
-              {cadence === "interval" ? (
-                <Field label="Run every" error={show(plan.errors, "every")} htmlFor="every">
-                  <div className="joined">
-                    <TextInput id="every" value={every} onChange={setEvery} inputMode="decimal" />
-                    <Select label="Interval unit" value={unit} options={UNITS} onChange={setUnit} />
-                  </div>
-                </Field>
-              ) : (
-                <Field label="At" hint="Coordinated Universal Time. Calendar jobs never drift, however late a keeper runs them.">
-                  <div className="calendar-row">
-                    {cadence === "weekly" && (
-                      <Select className="weekday" label="Weekday" value={weekday} options={WEEKDAYS} onChange={setWeekday} />
-                    )}
-                    <Select label="Hour" value={hour} options={HOURS} onChange={setHour} />
-                    <span className="colon">:</span>
-                    <Select label="Minute" value={minute} options={MINUTES} onChange={setMinute} />
-                    <span className="field-hint">UTC</span>
-                  </div>
-                </Field>
-              )}
+              <ScheduleFields value={when} onChange={setWhen} error={show(plan.errors, "every")} />
               <div className="grid-2">
                 <Field label="First run" hint="Leave empty to start right away.">
                   <DatePicker label="First run" value={startAt} onChange={setStartAt} placeholder="Immediately" />
@@ -456,6 +403,9 @@ export function NewJob() {
                 >
                   <TextInput id="after" value={afterJob} onChange={setAfterJob} inputMode="numeric" placeholder="Job id" />
                 </Field>
+              </Disclosure>
+              <Disclosure title="Only let certain keepers run it">
+                <KeeperFields rows={keeperRows} onChange={setKeeperRows} errors={attempted ? plan.errors : {}} />
               </Disclosure>
             </div>
           )}
@@ -580,6 +530,14 @@ export function NewJob() {
                       <dd>Job #{String(params.after)}</dd>
                     </div>
                   )}
+                  <div>
+                    <dt>Keepers</dt>
+                    <dd>
+                      {params.keepers?.length
+                        ? `${params.keepers.length === 1 ? "1 keeper" : `${params.keepers.length} keepers`} on the allowlist`
+                        : "Any staked keeper"}
+                    </dd>
+                  </div>
                 </dl>
               </ReviewSection>
               <ReviewSection title="Funding" onEdit={() => goTo(2)}>

@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { formatAmount, jobStatus } from "@sorocron/sdk";
 import { Icon, Logo, type IconName } from "./components/Icon";
 import { Modal } from "./components/Modal";
+import { Select } from "./components/Select";
 import { Button, Segmented, ToastProvider, short, useToast } from "./components/ui";
 import { ConnectModal } from "./modals";
 import { JobDetail } from "./pages/JobDetail";
@@ -11,7 +12,8 @@ import { NewJob } from "./pages/NewJob";
 import { Overview } from "./pages/Overview";
 import { Registry } from "./pages/Registry";
 import { Link, navigate, useRoute, type Route } from "./router";
-import { DOCS_URL, NETWORK, RegistryProvider, useNow, useRegistry } from "./state/registry";
+import { NETWORK_OPTIONS, NetworkProvider, explorerUrl, useNetwork } from "./state/network";
+import { DOCS_URL, RegistryProvider, useNow, useRegistry } from "./state/registry";
 import { UpgradeBanner } from "./components/UpgradeBanner";
 import { WalletProvider, useWallet } from "./state/wallet";
 
@@ -19,9 +21,11 @@ export default function App() {
   return (
     <ThemeProvider>
       <ToastProvider>
-        <WalletProvider>
-          <WalletBoundRegistry />
-        </WalletProvider>
+        <NetworkProvider>
+          <WalletProvider>
+            <WalletBoundRegistry />
+          </WalletProvider>
+        </NetworkProvider>
       </ToastProvider>
     </ThemeProvider>
   );
@@ -99,7 +103,8 @@ const FLOWS: Route["name"][] = ["new"];
 function Shell() {
   const route = useRoute();
   const { error, refresh, jobs } = useRegistry();
-  const { connectOpen, closeConnect } = useWallet();
+  const { problem } = useNetwork();
+  const { connectOpen, closeConnect, networkWarning } = useWallet();
   const [more, setMore] = useState(false);
   const now = useNow();
   const due = jobs.filter((j) => jobStatus(j, now) === "due").length;
@@ -142,7 +147,7 @@ function Shell() {
         <div className="sidebar-foot">
           <div className="network-row">
             <span className="net-dot" />
-            <span>Testnet</span>
+            <NetworkSelect />
             <ThemeToggle />
           </div>
           <WalletCard />
@@ -150,6 +155,18 @@ function Shell() {
       </aside>
 
       <main id="main" className="main" tabIndex={-1}>
+        {problem && (
+          <div className="banner notice" role="status">
+            <Icon name="info" size={16} />
+            <span>{problem}</span>
+          </div>
+        )}
+        {networkWarning && (
+          <div className="banner notice" role="alert">
+            <Icon name="wallet" size={16} />
+            <span>{networkWarning}</span>
+          </div>
+        )}
         {error && (
           <div className="banner" role="alert">
             <Icon name="alert" size={16} />
@@ -205,6 +222,7 @@ function Page({ route }: { route: Route }) {
 /** Phone-only top bar. In a flow it becomes a close button and a title. */
 function TopBar({ route, openMore }: { route: Route; openMore: () => void }) {
   const { account, promptConnect } = useWallet();
+  const { network } = useNetwork();
   if (FLOWS.includes(route.name)) {
     return (
       <header className="topbar flow-bar">
@@ -227,7 +245,7 @@ function TopBar({ route, openMore }: { route: Route; openMore: () => void }) {
         <Logo size={24} /> SoroCron
       </Link>
       <span className="topbar-net">
-        <span className="net-dot" /> Testnet
+        <span className="net-dot" /> {network.label}
       </span>
       {account ? (
         <button type="button" className="avatar-btn" aria-label="Account and settings" onClick={openMore}>
@@ -282,7 +300,9 @@ function MoreSheet({ open, onClose, route }: { open: boolean; onClose: () => voi
   const { account, promptConnect, disconnect } = useWallet();
   const { keeper } = useRegistry();
   const { theme, setTheme } = useTheme();
+  const { network, switchTo } = useNetwork();
   const toast = useToast();
+  const accountPage = account ? explorerUrl(network, "account", account) : undefined;
 
   const row = (to: Route, icon: IconName, label: string, hint: string) => (
     <Link to={to} className={`sheet-row ${route.name === to.name ? "current" : ""}`} onClick={onClose}>
@@ -318,9 +338,11 @@ function MoreSheet({ open, onClose, route }: { open: boolean; onClose: () => voi
               >
                 <Icon name="copy" size={17} />
               </button>
-              <a className="icon-btn" aria-label="View on explorer" href={`${NETWORK.explorer}/account/${account}`} target="_blank" rel="noreferrer">
-                <Icon name="external" size={17} />
-              </a>
+              {accountPage && (
+                <a className="icon-btn" aria-label="View on explorer" href={accountPage} target="_blank" rel="noreferrer">
+                  <Icon name="external" size={17} />
+                </a>
+              )}
             </div>
           </div>
         ) : (
@@ -376,6 +398,11 @@ function MoreSheet({ open, onClose, route }: { open: boolean; onClose: () => voi
       </section>
 
       <section className="sheet-section sheet-inline">
+        <span>Network</span>
+        <Segmented label="Network" value={network.name} onChange={switchTo} options={NETWORK_OPTIONS.map(({ value, label }) => ({ value, label }))} />
+      </section>
+
+      <section className="sheet-section sheet-inline">
         <span>Appearance</span>
         <Segmented
           label="Theme"
@@ -396,6 +423,7 @@ function MoreSheet({ open, onClose, route }: { open: boolean; onClose: () => voi
 function WalletCard() {
   const { account, promptConnect, disconnect } = useWallet();
   const { keeper } = useRegistry();
+  const { network } = useNetwork();
   const toast = useToast();
   const [menu, setMenu] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -444,9 +472,11 @@ function WalletCard() {
           >
             <Icon name="copy" size={16} /> Copy address
           </button>
-          <a role="menuitem" href={`${NETWORK.explorer}/account/${account}`} target="_blank" rel="noreferrer" onClick={() => setMenu(false)}>
-            <Icon name="external" size={16} /> View on explorer
-          </a>
+          {explorerUrl(network, "account", account) && (
+            <a role="menuitem" href={explorerUrl(network, "account", account)} target="_blank" rel="noreferrer" onClick={() => setMenu(false)}>
+              <Icon name="external" size={16} /> View on explorer
+            </a>
+          )}
           <button
             type="button"
             role="menuitem"
@@ -461,6 +491,12 @@ function WalletCard() {
       )}
     </div>
   );
+}
+
+/** Which network the dashboard reads (#225); switching reloads the registry's data. */
+function NetworkSelect() {
+  const { network, switchTo } = useNetwork();
+  return <Select className="net-select" label="Network" value={network.name} options={NETWORK_OPTIONS} onChange={switchTo} />;
 }
 
 function ThemeToggle() {

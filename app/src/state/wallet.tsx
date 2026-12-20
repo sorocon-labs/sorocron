@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { getAddress, getNetworkDetails, isAllowed, isConnected, requestAccess } from "@stellar/freighter-api";
-import { NETWORK } from "./registry";
+import { useNetwork, walletMismatch, type AppNetwork } from "./network";
 
 export { signTransaction } from "@stellar/freighter-api";
 
@@ -13,6 +13,8 @@ interface WalletState {
   promptConnect: () => void;
   connectOpen: boolean;
   closeConnect: () => void;
+  /** Set while the connected Freighter is on another network than the dashboard (#225). */
+  networkWarning?: string;
 }
 
 const WalletContext = createContext<WalletState | null>(null);
@@ -35,16 +37,16 @@ function remembered(): boolean {
   }
 }
 
-async function checkNetwork() {
-  const network = await getNetworkDetails();
-  if (!network.error && network.networkPassphrase !== NETWORK.networkPassphrase) {
-    throw new Error(`Freighter is set to ${network.network}. Switch it to Testnet and try again.`);
-  }
+/** Why Freighter can't sign for `network` right now, if it can't. */
+async function mismatch(network: AppNetwork): Promise<string | undefined> {
+  return walletMismatch(await getNetworkDetails(), network);
 }
 
 export function WalletProvider({ children }: { children: ReactNode }) {
+  const { network } = useNetwork();
   const [account, setAccount] = useState<string>();
   const [connectOpen, setConnectOpen] = useState(false);
+  const [networkWarning, setNetworkWarning] = useState<string>();
   const promptConnect = useCallback(() => setConnectOpen(true), []);
   const closeConnect = useCallback(() => setConnectOpen(false), []);
 
@@ -66,11 +68,25 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     }
     const access = await requestAccess();
     if (access.error) throw new Error(access.error.message);
-    await checkNetwork();
+    const wrong = await mismatch(network);
+    if (wrong) throw new Error(wrong);
     setAccount(access.address);
     remember(true);
     return access.address;
-  }, []);
+  }, [network]);
+
+  // Switching the dashboard's network leaves Freighter where it was: say so
+  // while they differ, since every transaction would fail.
+  useEffect(() => {
+    if (!account) return setNetworkWarning(undefined);
+    let live = true;
+    mismatch(network)
+      .then((wrong) => live && setNetworkWarning(wrong))
+      .catch(() => live && setNetworkWarning(undefined));
+    return () => {
+      live = false;
+    };
+  }, [account, network]);
 
   const disconnect = useCallback(() => {
     setAccount(undefined);
@@ -78,7 +94,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <WalletContext.Provider value={{ account, connect, disconnect, promptConnect, connectOpen, closeConnect }}>
+    <WalletContext.Provider value={{ account, connect, disconnect, promptConnect, connectOpen, closeConnect, networkWarning }}>
       {children}
     </WalletContext.Provider>
   );

@@ -156,6 +156,63 @@ describe("New job form", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
+  it("sends a keeper allowlist, checking each address (#228)", async () => {
+    const [A, B] = ["GA3MGO7TF2Y4KIUEMD7CHD4KMHLVOF5WF7R2UBI4LTPVAG7KSDNVNF53", "GDVEU3DD4KOFECV66VIHWEZOYX4ZKR3WV27L464SIIPOU2IUI3JCZA57"];
+    render(<NewJob />);
+    type("Contract", TARGET);
+    type("Function", "increment");
+    next();
+
+    fireEvent.click(screen.getByRole("button", { name: "Only let certain keepers run it" }));
+    expect(screen.getByText("Any staked keeper can run this job.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add keeper" }));
+    type("Keeper 1", TARGET);
+    next();
+    onStep(2);
+    expect(screen.getByText("Enter an account address starting with G.")).toBeTruthy();
+
+    type("Keeper 1", A);
+    fireEvent.click(screen.getByRole("button", { name: "Add keeper" }));
+    type("Keeper 2", A);
+    next();
+    expect(screen.getByText("This keeper is already on the list.")).toBeTruthy();
+    type("Keeper 2", B);
+    next();
+    onStep(3);
+
+    type("Runs to prepay", "2");
+    next();
+    expect(screen.getByText("2 keepers on the allowlist")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Schedule job" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Deposit 0.2 XLM" }));
+    });
+    expect(createJob.mock.calls[0][0].keepers).toEqual([A, B]);
+  });
+
+  it("allows at most 10 keepers, and none by default (#228)", async () => {
+    render(<NewJob />);
+    type("Contract", TARGET);
+    type("Function", "increment");
+    next();
+    fireEvent.click(screen.getByRole("button", { name: "Only let certain keepers run it" }));
+    const add = screen.getByRole("button", { name: "Add keeper" }) as HTMLButtonElement;
+    for (let i = 0; i < 10; i++) fireEvent.click(add);
+    expect(screen.getAllByLabelText(/^Keeper \d+$/)).toHaveLength(10);
+    expect(add.disabled).toBe(true);
+    for (let i = 10; i > 0; i--) fireEvent.click(screen.getByRole("button", { name: `Remove keeper ${i}` }));
+
+    next();
+    next();
+    onStep(4);
+    expect(screen.getByText("Any staked keeper")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Schedule job" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Deposit/ }));
+    });
+    expect(createJob.mock.calls[0][0].keepers).toBeUndefined();
+  });
+
   it("asks for a wallet instead of scheduling without one", () => {
     state.wallet = { account: undefined, promptConnect: vi.fn() };
     render(<NewJob />);
