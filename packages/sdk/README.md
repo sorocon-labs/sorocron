@@ -25,9 +25,10 @@ Reads need no wallet. `isDue(id)` is the authoritative check (it runs the job's 
 
 `TESTNET` has the RPC, passphrase, explorer, Friendbot and contract ids of the public testnet deployment. `LOCAL` (a `stellar/quickstart --local` network on port 8000) and `MAINNET` have the same network defaults without contracts: deploy your own on `LOCAL`, and set an RPC provider for `MAINNET`, which has no public default. Add your contract ids to use them with `SoroCron.connect`: `{ ...LOCAL, contracts: { registry, executor, ttlGuardian, feeToken } }`.
 
-On v5 registries, `pendingUpgrade()` returns an upgrade the admin has announced and when it can be applied, and `handoversTo(address)` lists jobs offered to an account that it hasn't accepted yet. On v6 registries, `limits()` returns the contract's protocol caps and `jobsByOwner()` fetches owner ids through bounded pages. Older registries continue to use the unpaged owner view:
+`pendingAdmin()` returns the account proposed with `propose_admin` that hasn't accepted yet, or `undefined`. On v5 registries, `pendingUpgrade()` returns an upgrade the admin has announced and when it can be applied, and `handoversTo(address)` lists jobs offered to an account that it hasn't accepted yet. On v6 registries, `limits()` returns the contract's protocol caps and `jobsByOwner()` fetches owner ids through bounded pages. Older registries continue to use the unpaged owner view:
 
 ```ts
+const nextAdmin = await cron.pendingAdmin();       // undefined, or the proposed admin's address
 const upgrade = await cron.pendingUpgrade();       // undefined, or { wasm_hash, proposed_at, available_at }
 const offered = await cron.handoversTo(myAddress); // job ids; accept with cron.acceptJobOwner(id)
 ```
@@ -142,9 +143,43 @@ await cron.createJob(
 | `updateJob`, `fundJob`, `setJobActive`, `withdrawJobBalance`, `cancelJob` | job owner functions |
 | `proposeJobOwner`, `acceptJobOwner`, `pendingJobOwner` | job handover (v5 registries) |
 | `pendingUpgrade`, `upgradeDelay` | announced registry upgrades (v5 registries) |
+| `pendingAdmin` | admin handover in progress |
 | `stake`, `beginUnbonding`, `withdrawStake`, `execute`, `executeBatch` | keeper functions |
 | `config`, `limits`, `version`, `jobCount`, `getJob`, `getJobs`, `allJobs`, `jobsByOwner`, `getKeeper`, `isDue` | views |
 | `getJobArgs` | a job's arguments as stored (`xdr.ScVal[]`), to pass back to `updateJob` unchanged |
+| `prepareSet*`, `prepareProposeAdmin`, `prepareProposeUpgrade`, ... | admin functions, as unsigned transactions (see below) |
+
+## Admin operations
+
+The registry's admin should be a multisig account (see [the threat model](../../docs/threat-model.md)), and a multisig signs one transaction in several places. So the SDK never signs or sends admin calls: each `prepare*` method builds the call with the admin as source, simulates it, and returns the unsigned transaction for your signing tool.
+
+```ts
+const { admin } = await (await SoroCron.connect({ network: TESTNET })).config();
+const cron = await SoroCron.connect({ network: TESTNET, publicKey: admin }); // no signTransaction needed
+cron.adminTimeout = 24 * 60 * 60; // valid for a day while signatures are collected
+
+const tx = await cron.prepareSetPaused(true);
+tx.xdr;         // base64 transaction envelope, simulated and unsigned
+tx.result;      // what the call returns (for prepareProposeUpgrade, when the upgrade can be applied)
+tx.resourceFee; // stroops, on top of the inclusion fee
+tx.signers;     // other accounts that must sign auth entries; empty when the source is the admin
+```
+
+Pass `tx.xdr` to each signer (Stellar Lab, `stellar tx sign`, a hardware wallet) and submit it once it carries enough weight, for example with `stellar tx send` or `cron.server.sendTransaction`. A simulation the contract would reject throws `SoroCronError` before you get an envelope. The envelope uses the admin's current sequence number, so build a new one if another transaction from the admin lands first. It also expires after `adminTimeout` seconds (stellar-sdk's default is five minutes).
+
+| Method | Contract function |
+|---|---|
+| `prepareSetPaused(paused)` | `set_paused` |
+| `prepareSetTargetHalted(target, halted)` | `set_target_halted` |
+| `prepareSetMinStake(minStake)`, `prepareSetMinInterval(seconds)`, `prepareSetMaxArgs(n)`, `prepareSetMaxFailures(n)` | `set_min_stake`, `set_min_interval`, `set_max_args`, `set_max_failures` |
+| `prepareSetProtocolFee(bps, treasury?)` | `set_protocol_fee` (a non-zero fee needs a treasury) |
+| `prepareSetKeeperWindows(gracePeriod)`, `prepareSetUnbondingEpoch(seconds)` | `set_keeper_windows`, `set_unbonding_epoch` |
+| `prepareSetExecutor(executor)` | `set_executor` (works once) |
+| `prepareProposeAdmin(newAdmin)`, `prepareCancelAdminProposal()` | `propose_admin`, `cancel_admin_proposal` |
+| `prepareAcceptAdmin()` | `accept_admin`, signed by the *proposed* admin: connect with that account as `publicKey` |
+| `prepareProposeUpgrade(wasmHash)`, `prepareApplyUpgrade()`, `prepareCancelUpgrade()`, `prepareSetUpgradeDelay(seconds)` | `propose_upgrade`, `apply_upgrade`, `cancel_upgrade`, `set_upgrade_delay` |
+
+`wasmHash` is the uploaded WASM's hash as 32 bytes or 64 hex characters. Durations and `minStake` are `bigint`; counts and basis points are numbers. A test checks that every function guarded by the admin has a method and that each passes the argument names in `contracts/interfaces/registry.rs`.
 
 ## Errors
 
