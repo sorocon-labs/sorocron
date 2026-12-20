@@ -6,6 +6,7 @@ use std::{env, fs, path::PathBuf, time::Duration};
 use ed25519_dalek::SigningKey;
 use stellar_strkey::{ed25519, Contract, Strkey};
 
+use crate::alerts::{self, WebhookFormat};
 use crate::fees::{self, MIN_FEE};
 
 pub const TESTNET_PASSPHRASE: &str = "Test SDF Network ; September 2015";
@@ -28,6 +29,13 @@ pub struct Config {
     /// Registry contract id (32 bytes).
     pub registry: [u8; 32],
     pub keeper: SigningKey,
+    /// No `STELLAR_SECRET_KEY` was set: a dry run with a stand-in key, whose
+    /// account doesn't exist.
+    pub stand_in_key: bool,
+    /// Channel accounts (`CHANNEL_SECRET_KEYS`) that pay for and sequence
+    /// batches while the keeper signs its authorization, so several batches
+    /// can be in flight. Empty: the keeper sends its own transactions.
+    pub channels: Vec<SigningKey>,
     pub poll_interval: Duration,
     /// Fixed inclusion fee bid in stroops (`INCLUSION_FEE`). Unset, the
     /// keeper bids from recent network fees instead.
@@ -50,6 +58,14 @@ pub struct Config {
     pub max_cost_per_job: i128,
     /// Output format for log lines (`text` or `json`).
     pub log_format: LogFormat,
+    /// Warn when the keeper or a channel holds less XLM than this, in
+    /// stroops (`MIN_BALANCE_XLM`, default 5 XLM).
+    pub min_balance: i128,
+    /// Webhook for alerts; empty turns alerts off.
+    pub alert_webhook_url: String,
+    pub alert_format: WebhookFormat,
+    /// Each alert repeats at most once per this many milliseconds.
+    pub alert_cooldown_ms: u64,
 }
 
 #[derive(Debug)]
@@ -173,6 +189,45 @@ pub fn parse_fee_settings(
     })
 }
 
+/// Channel accounts from `CHANNEL_SECRET_KEYS`: comma-separated secret keys.
+/// A key listed twice would have two transactions in flight on one account,
+/// so it's refused.
+pub fn parse_channels(raw: Option<&str>) -> Result<Vec<SigningKey>, ConfigError> {
+    let mut channels: Vec<SigningKey> = Vec::new();
+    for (i, secret) in raw
+        .unwrap_or("")
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .enumerate()
+    {
+        let key = parse_secret(secret).map_err(|_| {
+            ConfigError(format!(
+                "CHANNEL_SECRET_KEYS entry {} is not a secret key (S...)",
+                i + 1
+            ))
+        })?;
+        if channels.iter().any(|c| c.to_bytes() == key.to_bytes()) {
+            return err(format!("CHANNEL_SECRET_KEYS lists {} twice", address(&key)));
+        }
+        channels.push(key);
+    }
+    Ok(channels)
+}
+
+/// An amount of XLM (`MIN_BALANCE_XLM`) in stroops, rounded like the
+/// TypeScript keeper's `XLM()`.
+pub fn parse_xlm(name: &str, raw: Option<&str>, default: f64) -> Result<i128, ConfigError> {
+    let xlm = match raw.map(str::trim).filter(|v| !v.is_empty()) {
+        None => default,
+        Some(v) => match v.parse::<f64>() {
+            Ok(n) if n.is_finite() && n >= 0.0 => n,
+            _ => return err(format!("{name} must be an amount of XLM (got {v})")),
+        },
+    };
+    Ok((xlm * 10_000_000.0).round() as i128)
+}
+
 pub fn parse_log_format(raw: Option<&str>) -> LogFormat {
     match raw.map(str::trim) {
         Some(v) if v.eq_ignore_ascii_case("json") => LogFormat::Json,
@@ -202,15 +257,17 @@ impl Config {
             })?,
         };
         let dry_run = args.iter().any(|a| a == "--dry-run");
-        let keeper = match env::var("STELLAR_SECRET_KEY")
+        let secret = env::var("STELLAR_SECRET_KEY")
             .ok()
-            .filter(|s| !s.is_empty())
-        {
+            .filter(|s| !s.is_empty());
+        let stand_in_key = secret.is_none();
+        let keeper = match secret {
             Some(secret) => parse_secret(&secret)?,
             // A dry run only simulates, so any key works for reading.
             None if dry_run => SigningKey::from_bytes(&[7u8; 32]),
             None => return err("Set STELLAR_SECRET_KEY (or pass --dry-run to only simulate)"),
         };
+        let channels = parse_channels(env::var("CHANNEL_SECRET_KEYS").ok().as_deref())?;
         let poll_ms: u64 = env::var("POLL_INTERVAL_MS")
             .ok()
             .and_then(|v| v.parse().ok())
@@ -229,12 +286,15 @@ impl Config {
             }
         };
         let log_format = parse_log_format(env::var("LOG_FORMAT").ok().as_deref());
+        let alert_cooldown_ms = number("ALERT_COOLDOWN_MS", 3_600_000)?;
         Ok(Config {
             network,
             rpc_urls,
             passphrase: passphrase.to_owned(),
             registry: parse_contract(&registry)?,
             keeper,
+            stand_in_key,
+            channels,
             poll_interval: Duration::from_millis(poll_ms),
             inclusion_fee: fee.fixed,
             fee_percentile: fee.percentile,
@@ -247,6 +307,15 @@ impl Config {
                 .map_err(|_| ConfigError("METRICS_PORT must be a port number".into()))?,
             max_cost_per_job: number("MAX_COST_PER_JOB_STROOPS", 10_000_000)?,
             log_format,
+            min_balance: parse_xlm(
+                "MIN_BALANCE_XLM",
+                env::var("MIN_BALANCE_XLM").ok().as_deref(),
+                5.0,
+            )?,
+            alert_webhook_url: env::var("ALERT_WEBHOOK_URL").unwrap_or_default(),
+            alert_format: alerts::parse_format(env::var("ALERT_FORMAT").ok().as_deref()),
+            alert_cooldown_ms: u64::try_from(alert_cooldown_ms)
+                .map_err(|_| ConfigError("ALERT_COOLDOWN_MS must be a positive number".into()))?,
         })
     }
 }
@@ -334,6 +403,49 @@ mod tests {
         // A fixed bid can't exceed the ceiling the fee alert compares it with.
         let above = parse_fee_settings(Some("200000"), None, None).unwrap_err();
         assert!(above.0.contains("above MAX_INCLUSION_FEE"), "{above}");
+    }
+
+    #[test]
+    fn reads_channel_accounts() {
+        let secret = |byte: u8| {
+            ed25519::PrivateKey([byte; 32])
+                .as_unredacted()
+                .to_string()
+                .as_str()
+                .to_owned()
+        };
+        assert!(parse_channels(None).unwrap().is_empty());
+        assert!(parse_channels(Some(" , ")).unwrap().is_empty());
+        let two = parse_channels(Some(&format!(" {}, {} ,", secret(1), secret(2)))).unwrap();
+        assert_eq!(
+            two.iter().map(|k| k.to_bytes()[0]).collect::<Vec<_>>(),
+            [1, 2]
+        );
+
+        let bad = parse_channels(Some(&format!("{},GABC", secret(1)))).unwrap_err();
+        assert!(bad.0.contains("entry 2"), "{bad}");
+        let twice = parse_channels(Some(&format!("{},{}", secret(1), secret(1)))).unwrap_err();
+        assert!(twice.0.contains("twice"), "{twice}");
+    }
+
+    #[test]
+    fn reads_amounts_of_xlm() {
+        assert_eq!(parse_xlm("MIN_BALANCE_XLM", None, 5.0).unwrap(), 50_000_000);
+        assert_eq!(
+            parse_xlm("MIN_BALANCE_XLM", Some(" "), 5.0).unwrap(),
+            50_000_000
+        );
+        assert_eq!(
+            parse_xlm("MIN_BALANCE_XLM", Some("2.5"), 5.0).unwrap(),
+            25_000_000
+        );
+        assert_eq!(parse_xlm("MIN_BALANCE_XLM", Some("0"), 5.0).unwrap(), 0);
+        for bad in ["-1", "abc", "inf"] {
+            assert!(
+                parse_xlm("MIN_BALANCE_XLM", Some(bad), 5.0).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]
