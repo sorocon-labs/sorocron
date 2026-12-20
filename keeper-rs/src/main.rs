@@ -14,25 +14,48 @@
 //! liveness probe on `/healthz`, with the TypeScript keeper's metric names.
 //! The inclusion fee bid follows recent network fees (`fees`), and with
 //! several `STELLAR_RPC_URLS` the keeper fails over between them
-//! (`endpoints`).
+//! (`endpoints`). With `CHANNEL_SECRET_KEYS`, batches go out in parallel,
+//! one per channel account, while the keeper signs only its authorization.
+//! Every few ticks it checks the keeper's and channels' XLM balances, and
+//! with `ALERT_WEBHOOK_URL` it posts the TypeScript keeper's alerts
+//! (`alerts`). It restores archived state a batch needs when that costs at
+//! most `MAX_RESTORE_FEE_STROOPS`, and with `TOPUP_STAKE_TO_XLM` it stakes
+//! back up to that amount before each tick (`topup`); a dry run does neither.
 
+mod alerts;
 mod config;
 mod endpoints;
 mod fees;
 mod metrics;
 mod registry;
+mod topup;
 mod tx;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use config::{Config, LogFormat};
+use alerts::{Alert, AlertKind, Alerter, Severity};
+use config::{address, Config, LogFormat};
+use ed25519_dalek::SigningKey;
 use endpoints::{endpoint_label, Endpoints};
 use fees::{is_fee_related, FeeStrategy};
+use futures_util::stream::{FuturesUnordered, StreamExt};
 use metrics::Metrics;
-use registry::{batches, halves, BatchOutcome, Registry};
+use registry::{batches, halves, BatchOutcome, Registry, RestorePlan, Standing};
+use serde_json::json;
 use stellar_rpc_client::Client;
+use topup::{format_xlm, plan_top_up, TopUp};
+
+/// Balances (and, with alerts on, the keeper's stake) are checked on the
+/// first tick and then every this many ticks.
+const ACCOUNT_CHECK_TICKS: u64 = 10;
+
+/// Consecutive failed ticks before the RPC is reported down.
+const RPC_DOWN_AFTER: u32 = 3;
+
+/// Consecutive ticks where every send failed before that is reported.
+const RUNS_FAILING_AFTER: u32 = 3;
 
 #[derive(Clone, Copy, Debug)]
 struct Logger {
@@ -63,6 +86,11 @@ impl Logger {
             "{}",
             format_log_line(self.format, "error", message.as_ref(), SystemTime::now())
         );
+    }
+
+    /// The tick's one summary line.
+    fn tick(&self, s: &TickSummary, duration: Duration) {
+        println!("{}", tick_line(self.format, s, duration, SystemTime::now()));
     }
 }
 
@@ -117,10 +145,43 @@ fn format_log_line(format: LogFormat, level: &str, message: &str, now: SystemTim
     }
 }
 
+/// The one summary line each tick logs, the same as the TypeScript keeper's:
+/// a sentence in text logs, and in JSON `msg: "tick"` with the counts as
+/// fields, so log pipelines needn't parse the sentence.
+fn tick_line(format: LogFormat, s: &TickSummary, duration: Duration, now: SystemTime) -> String {
+    match format {
+        LogFormat::Json => json!({
+            "time": format_iso8601_utc(now),
+            "level": "info",
+            "msg": "tick",
+            "due": s.due,
+            "executed": s.executed,
+            "skipped": s.skipped,
+            "unprofitable": s.unprofitable,
+            "failed": s.failed,
+            "durationMs": duration.as_millis() as u64,
+        })
+        .to_string(),
+        LogFormat::Text => format_log_line(
+            LogFormat::Text,
+            "info",
+            &format!(
+                "tick: {} due, {} executed, {} skipped, {} unprofitable, {} failed in {:.1}s",
+                s.due,
+                s.executed,
+                s.skipped,
+                s.unprofitable,
+                s.failed,
+                duration.as_secs_f64()
+            ),
+            now,
+        ),
+    }
+}
+
 /// What one tick did. Every due job lands in exactly one outcome.
 #[derive(Default, Debug, PartialEq)]
 struct TickSummary {
-    checked: u64,
     due: u64,
     batches: u64,
     executed: u64,
@@ -131,6 +192,9 @@ struct TickSummary {
     earned: i128,
     /// Due jobs set aside after stopping their batch (counted in `skipped` too).
     quarantined: u64,
+    /// Archived-state restores sent, and their resource fees in stroops.
+    restores: u64,
+    restore_fees: i128,
 }
 
 /// Jobs set aside for a while after stopping their batch on their own (a
@@ -152,8 +216,13 @@ impl Quarantine {
     }
 }
 
+/// One pass: finds the due jobs and runs them in batches. Each source (the
+/// keeper, or each channel account) has at most one batch in flight, so
+/// with N channels N batches go out at once and no account ever reuses a
+/// sequence number.
 async fn tick(
     registry: &Registry,
+    sources: &[SigningKey],
     batch_size: usize,
     fee_is_native: bool,
     fees: &mut FeeStrategy,
@@ -165,7 +234,6 @@ async fn tick(
     let count = registry.job_count().await?;
     let mut due = Vec::new();
     for job_id in 0..count {
-        summary.checked += 1;
         if registry.is_due(job_id).await? {
             due.push(job_id);
         }
@@ -177,13 +245,72 @@ async fn tick(
     summary.skipped = summary.quarantined;
 
     let mut queue: VecDeque<Vec<u64>> = batches(&due, batch_size).into();
-    while let Some(batch) = queue.pop_front() {
+    // Batches already restored this tick: a second restore request means the
+    // restore didn't help, so the batch isn't restored again.
+    let mut restored: HashSet<Vec<u64>> = HashSet::new();
+    let mut free: Vec<&SigningKey> = sources.iter().rev().collect();
+    let mut running = FuturesUnordered::new();
+    loop {
+        // Hand every free source a batch, then handle whichever finishes
+        // first; its outcome may queue more work (halves, single jobs).
+        while !free.is_empty() {
+            let Some(batch) = queue.pop_front() else {
+                break;
+            };
+            let source = free.pop().expect("checked above");
+            let bid = fees.current();
+            running.push(async move {
+                let outcome = registry
+                    .execute_batch(source, &batch, fee_is_native, bid)
+                    .await;
+                (source, batch, outcome)
+            });
+        }
+        let Some((source, batch, mut outcome)) = running.next().await else {
+            break;
+        };
+        free.push(source);
         let label = format!("jobs {}", join(&batch));
         let size = batch.len() as u64;
-        match registry
-            .execute_batch(&batch, fee_is_native, fees.current())
-            .await
-        {
+        // Archived state: restore it when that's allowed and simulate the
+        // batch again, or treat the batch like any other that can't run.
+        // The restore goes out from the batch's own source, which gets no
+        // other batch until this one is handled.
+        if let Ok(BatchOutcome::NeedsRestore(restore)) = &outcome {
+            let restore = restore.clone();
+            let plan = if restored.contains(&batch) {
+                RestorePlan::Refuse(format!(
+                    "archived state still needs a restore (~{} stroops) after restoring it",
+                    restore.fee
+                ))
+            } else {
+                registry.plan_restore(restore.fee)
+            };
+            match plan {
+                RestorePlan::Refuse(reason) => outcome = Ok(BatchOutcome::JobProblem(reason)),
+                RestorePlan::DryRun(reason) => outcome = Ok(BatchOutcome::Skipped(reason)),
+                RestorePlan::Send => match registry.restore(source, &restore, fees.current()).await
+                {
+                    Ok(hash) => {
+                        summary.restores += 1;
+                        summary.restore_fees += i128::from(restore.fee);
+                        logger.info(format!(
+                            "{label}: restored archived state for ~{} stroops {hash}",
+                            restore.fee
+                        ));
+                        restored.insert(batch.clone());
+                        queue.push_front(batch);
+                        continue;
+                    }
+                    // As in the TypeScript keeper: the jobs never ran, so
+                    // they count as skipped, and the next tick tries again.
+                    Err(err) => {
+                        outcome = Ok(BatchOutcome::Skipped(format!("restore failed: {err}")))
+                    }
+                },
+            }
+        }
+        match outcome {
             // Find the job: retry the batch's jobs one by one.
             Ok(BatchOutcome::JobProblem(_)) if batch.len() > 1 => {
                 queue.extend(batch.iter().map(|id| vec![*id]));
@@ -241,6 +368,14 @@ async fn tick(
                 };
                 logger.warn(format!("{label}: send failed ({err}){raised}"));
             }
+            // Handled above; only reachable if that changes.
+            Ok(BatchOutcome::NeedsRestore(restore)) => {
+                summary.skipped += size;
+                logger.info(format!(
+                    "{label}: skipped (needs a restore, ~{} stroops)",
+                    restore.fee
+                ));
+            }
             Err(err) => {
                 summary.failed += size;
                 logger.warn(format!("{label}: failed ({err})"));
@@ -248,6 +383,30 @@ async fn tick(
         }
     }
     Ok(summary)
+}
+
+/// Stakes up to `TOPUP_STAKE_TO_XLM` whenever the keeper holds less, as the
+/// TypeScript keeper does. A failure is logged and never stops the keeper;
+/// while unbonding nothing is staked, since the registry would refuse it.
+async fn top_up_stake(registry: &Registry, target: i128, inclusion_fee: u32, logger: Logger) {
+    let keeper = match registry.get_keeper().await {
+        Ok(keeper) => keeper,
+        Err(err) => {
+            logger.warn(format!("stake top-up failed: {err}"));
+            return;
+        }
+    };
+    let TopUp::Stake(amount) = plan_top_up(keeper.as_ref(), target) else {
+        return;
+    };
+    match registry.stake(amount, inclusion_fee).await {
+        Ok(stake) => logger.info(format!(
+            "topped up stake by {} XLM to {} XLM",
+            format_xlm(amount),
+            format_xlm(stake)
+        )),
+        Err(err) => logger.warn(format!("stake top-up failed: {err}")),
+    }
 }
 
 fn join(ids: &[u64]) -> String {
@@ -307,6 +466,181 @@ fn record(metrics: &Metrics, s: &TickSummary, duration: Duration) {
         &[],
         s.earned as f64,
     );
+    metrics.inc(
+        "sorocron_keeper_restores_total",
+        "Archived-state restores sent before executing",
+        &[],
+        s.restores as f64,
+    );
+    metrics.inc(
+        "sorocron_keeper_restore_fees_stroops_total",
+        "Resource fees of archived-state restores",
+        &[],
+        s.restore_fees as f64,
+    );
+}
+
+/// The warning to log and the alert to send for an account holding
+/// `balance` stroops, or `None` when it has at least `min`.
+fn balance_alert(account: &str, balance: i64, min: i128) -> Option<(String, Alert)> {
+    if balance as i128 >= min {
+        return None;
+    }
+    let xlm = format!("{:.2}", balance as f64 / 10_000_000.0);
+    Some((
+        format!("{account} is low on XLM ({xlm}); fund it or sends will fail"),
+        Alert {
+            kind: AlertKind::LowBalance,
+            severity: Severity::Warning,
+            message: format!("{account} has {xlm} XLM, below {}", xlm_amount(min)),
+            details: vec![("account", json!(account))],
+        },
+    ))
+}
+
+/// Stroops as a plain amount of XLM: `50000000` is `5`, `25000000` is `2.5`.
+fn xlm_amount(stroops: i128) -> String {
+    let whole = stroops / 10_000_000;
+    let fraction = (stroops % 10_000_000).abs();
+    if fraction == 0 {
+        return whole.to_string();
+    }
+    let digits = format!("{fraction:07}");
+    format!("{whole}.{}", digits.trim_end_matches('0'))
+}
+
+/// The alert for the keeper's standing: ineligible to execute, or within
+/// 10% of the minimum stake so raising the minimum would disqualify it.
+fn stake_alert(standing: Option<&Standing>, min_stake: i128) -> Option<Alert> {
+    match standing {
+        Some(s) if s.eligible => (s.stake < min_stake * 11 / 10).then(|| Alert {
+            kind: AlertKind::LowStake,
+            severity: Severity::Warning,
+            message: "stake is within 10% of the minimum; raising the minimum could make the keeper ineligible".into(),
+            details: vec![
+                ("stake", json!(s.stake.to_string())),
+                ("minStake", json!(min_stake.to_string())),
+            ],
+        }),
+        other => Some(Alert {
+            kind: AlertKind::KeeperIneligible,
+            severity: Severity::Critical,
+            message: "the keeper can no longer execute jobs".into(),
+            details: vec![
+                ("stake", json!(other.map_or(0, |s| s.stake).to_string())),
+                ("minStake", json!(min_stake.to_string())),
+                ("slashed", json!(other.map_or(0, |s| s.slashed).to_string())),
+            ],
+        }),
+    }
+}
+
+/// Ticks in a row where sends failed and nothing executed.
+fn next_failed_sends(previous: u32, s: &TickSummary) -> u32 {
+    if s.failed > 0 && s.executed == 0 {
+        previous + 1
+    } else {
+        0
+    }
+}
+
+fn runs_failing_alert(failed_sends: u32, last_failed: u64, fee_bid: u32) -> Alert {
+    Alert {
+        kind: AlertKind::RunsFailing,
+        severity: Severity::Warning,
+        message: format!("every send has failed for {failed_sends} ticks in a row"),
+        details: vec![
+            ("lastFailed", json!(last_failed)),
+            ("feeBid", json!(fee_bid)),
+        ],
+    }
+}
+
+/// `connected` is the endpoint the failed tick used.
+fn rpc_down_alert(
+    failed_ticks: u32,
+    endpoints: &Endpoints,
+    connected: usize,
+    failover: bool,
+    error: &str,
+) -> Alert {
+    Alert {
+        kind: AlertKind::RpcDown,
+        severity: Severity::Critical,
+        message: if failover && !endpoints.any_healthy() {
+            format!("every RPC endpoint is failing ({failed_ticks} ticks in a row)")
+        } else {
+            format!("{failed_ticks} ticks in a row failed")
+        },
+        details: vec![
+            (
+                "rpc",
+                json!(endpoint_label(&endpoints.all()[connected].url)),
+            ),
+            (
+                "endpoints",
+                json!(endpoints
+                    .all()
+                    .iter()
+                    .map(|e| format!(
+                        "{}: {}",
+                        endpoint_label(&e.url),
+                        if e.up { "up" } else { "down" }
+                    ))
+                    .collect::<Vec<_>>()
+                    .join(", ")),
+            ),
+            ("error", json!(error)),
+        ],
+    }
+}
+
+/// Exports each account's XLM balance, and warns (and alerts) for any below
+/// `MIN_BALANCE_XLM`: a keeper that can't pay network fees stops executing
+/// without any simulation failing first.
+async fn check_accounts(
+    registry: &Registry,
+    accounts: &[String],
+    min_balance: i128,
+    metrics: &Metrics,
+    alerts: &mut Alerter,
+    logger: Logger,
+) {
+    for account in accounts {
+        match registry.native_balance(account).await {
+            Ok(balance) => {
+                metrics.set_labeled(
+                    "sorocron_keeper_balance_stroops",
+                    "Native XLM balance of keeper and channel accounts",
+                    &[("account", account)],
+                    balance as f64,
+                );
+                let key = format!("low_balance:{account}");
+                match balance_alert(account, balance, min_balance) {
+                    Some((warning, alert)) => {
+                        logger.warn(warning);
+                        alerts
+                            .notify(&alert, Some(&key), metrics::now_ms(), logger)
+                            .await;
+                    }
+                    None => alerts.clear(&key),
+                }
+            }
+            Err(e) => logger.warn(format!("could not check {account}'s balance: {e}")),
+        }
+    }
+}
+
+/// Alerts when the keeper is close to, or below, the registry minimum.
+async fn check_stake(registry: &Registry, min_stake: i128, alerts: &mut Alerter, logger: Logger) {
+    match registry.keeper_standing().await {
+        Ok(standing) => {
+            if let Some(alert) = stake_alert(standing.as_ref(), min_stake) {
+                alerts.notify(&alert, None, metrics::now_ms(), logger).await;
+            }
+        }
+        Err(e) => logger.warn(format!("could not check the keeper's stake: {e}")),
+    }
 }
 
 /// The bid the next tick starts with and its ceiling, which the
@@ -422,6 +756,28 @@ async fn main() -> std::process::ExitCode {
     );
     let (batch_size, metrics_port, log_format) =
         (config.batch_size, config.metrics_port, config.log_format);
+    let keeper = address(&config.keeper);
+    // Batches go out from each channel account, or from the keeper itself.
+    let sources: Vec<SigningKey> = if config.channels.is_empty() {
+        vec![config.keeper.clone()]
+    } else {
+        config.channels.clone()
+    };
+    // Balances worth checking: a stand-in dry-run key has no account.
+    let accounts: Vec<String> = (!config.stand_in_key)
+        .then(|| keeper.clone())
+        .into_iter()
+        .chain(config.channels.iter().map(address))
+        .collect();
+    let min_balance = config.min_balance;
+    let channel_count = config.channels.len();
+    let mut alerts = Alerter::new(
+        &config.alert_webhook_url,
+        config.alert_format,
+        config.alert_cooldown_ms,
+        format!("keeper {}… on {network}", &keeper[..6]),
+    );
+    let top_up_stake_to = config.top_up_stake_to;
     let (fixed_fee, fee_percentile, max_inclusion_fee) = (
         config.inclusion_fee,
         config.fee_percentile,
@@ -468,16 +824,22 @@ async fn main() -> std::process::ExitCode {
         }
     }
 
-    let fee_is_native = match registry.fee_is_native().await {
-        Ok(native) => native,
+    let settings = match registry.settings().await {
+        Ok(settings) => settings,
         Err(e) => {
             eprintln!("can't read the registry config: {e}");
             std::process::exit(1);
         }
     };
+    let fee_is_native = settings.fee_is_native;
     logger.info(format!(
-        "keeper {} on {network}, batches of {batch_size}{}{}{}",
+        "keeper {} on {network}, batches of {batch_size}{}{}{}{}{}",
         registry.keeper_address(),
+        match channel_count {
+            0 => String::new(),
+            1 => " through 1 channel account".to_owned(),
+            n => format!(" through {n} channel accounts"),
+        },
         if failover {
             format!(
                 " through {} ({} RPC endpoints)",
@@ -492,6 +854,7 @@ async fn main() -> std::process::ExitCode {
         } else {
             String::new()
         },
+        if alerts.enabled() { ", alerts on" } else { "" },
         if dry_run {
             " (dry run: nothing is sent)"
         } else {
@@ -511,6 +874,9 @@ async fn main() -> std::process::ExitCode {
     // The endpoint `registry` talks to; probes may choose another.
     let mut connected = endpoints.active();
     let mut tick_failed = false;
+    let mut ticks: u64 = 0;
+    let mut failed_ticks: u32 = 0;
+    let mut failed_sends: u32 = 0;
     loop {
         if failover {
             endpoints::probe(&mut endpoints, &clients, endpoints::PROBE_TIMEOUT).await;
@@ -535,10 +901,29 @@ async fn main() -> std::process::ExitCode {
             }
         }
         record_fees(&metrics, &fees, max_inclusion_fee);
+        if ticks.is_multiple_of(ACCOUNT_CHECK_TICKS) {
+            check_accounts(
+                &registry,
+                &accounts,
+                min_balance,
+                &metrics,
+                &mut alerts,
+                logger,
+            )
+            .await;
+            if alerts.enabled() && !accounts.is_empty() && accounts[0] == keeper {
+                check_stake(&registry, settings.min_stake, &mut alerts, logger).await;
+            }
+        }
+        ticks += 1;
+        if top_up_stake_to > 0 && !dry_run {
+            top_up_stake(&registry, top_up_stake_to, fees.current(), logger).await;
+        }
 
         let started = Instant::now();
         match tick(
             &registry,
+            &sources,
             batch_size,
             fee_is_native,
             &mut fees,
@@ -551,19 +936,18 @@ async fn main() -> std::process::ExitCode {
                 endpoints.record_success(connected);
                 record(&metrics, &s, started.elapsed());
                 metrics.record_success(metrics::now_ms());
-                logger.info(format!(
-                    "tick: {} jobs, {} due, {} executed, {} skipped, {} unprofitable, {} failed in {:.1}s",
-                    s.checked,
-                    s.due,
-                    s.executed,
-                    s.skipped,
-                    s.unprofitable,
-                    s.failed,
-                    started.elapsed().as_secs_f64()
-                ));
+                logger.tick(&s, started.elapsed());
+                failed_ticks = 0;
+                alerts.clear(AlertKind::RpcDown.name());
+                failed_sends = next_failed_sends(failed_sends, &s);
+                if failed_sends >= RUNS_FAILING_AFTER {
+                    let alert = runs_failing_alert(failed_sends, s.failed, fees.current());
+                    alerts.notify(&alert, None, metrics::now_ms(), logger).await;
+                }
             }
             Err(e) => {
                 tick_failed = true;
+                failed_ticks += 1;
                 endpoints.record_failure(connected);
                 metrics.inc(
                     "sorocron_keeper_tick_errors_total",
@@ -574,6 +958,16 @@ async fn main() -> std::process::ExitCode {
                 logger.error(format!("tick failed: {e}"));
                 if failover && !endpoints.any_healthy() {
                     logger.error("every RPC endpoint is failing");
+                }
+                if failed_ticks >= RPC_DOWN_AFTER {
+                    let alert = rpc_down_alert(
+                        failed_ticks,
+                        &endpoints,
+                        connected,
+                        failover,
+                        &e.to_string(),
+                    );
+                    alerts.notify(&alert, None, metrics::now_ms(), logger).await;
                 }
             }
         }
@@ -701,6 +1095,198 @@ mod tests {
         assert_eq!(parsed["time"], "2024-02-29T12:34:56.789Z");
         assert_eq!(parsed["level"], "error");
         assert_eq!(parsed["msg"], "failed: \"rpc\"\nretry");
+    }
+
+    fn summary() -> TickSummary {
+        TickSummary {
+            due: 5,
+            batches: 2,
+            executed: 3,
+            skipped: 1,
+            unprofitable: 0,
+            failed: 1,
+            earned: 30,
+            quarantined: 0,
+            restores: 0,
+            restore_fees: 0,
+        }
+    }
+
+    #[test]
+    fn logs_one_tick_line_in_text() {
+        let ts = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        assert_eq!(
+            tick_line(
+                LogFormat::Text,
+                &summary(),
+                Duration::from_millis(1_740),
+                ts
+            ),
+            "[1700000000] tick: 5 due, 3 executed, 1 skipped, 0 unprofitable, 1 failed in 1.7s"
+        );
+    }
+
+    #[test]
+    fn logs_one_tick_line_in_json() {
+        let ts = UNIX_EPOCH + Duration::from_millis(1_709_210_096_789);
+        let line = tick_line(
+            LogFormat::Json,
+            &summary(),
+            Duration::from_millis(1_740),
+            ts,
+        );
+        assert!(!line.contains('\n'));
+        let parsed: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(
+            parsed,
+            json!({
+                "time": "2024-02-29T12:34:56.789Z",
+                "level": "info",
+                "msg": "tick",
+                "due": 5,
+                "executed": 3,
+                "skipped": 1,
+                "unprofitable": 0,
+                "failed": 1,
+                "durationMs": 1740,
+            })
+        );
+    }
+
+    #[test]
+    fn warns_below_the_minimum_balance() {
+        let min = 50_000_000; // MIN_BALANCE_XLM=5
+        assert!(balance_alert("GKEEPER", 50_000_000, min).is_none());
+        assert!(balance_alert("GKEEPER", 120_000_000, min).is_none());
+
+        let (warning, alert) = balance_alert("GKEEPER", 49_999_999, min).unwrap();
+        assert_eq!(
+            warning,
+            "GKEEPER is low on XLM (5.00); fund it or sends will fail"
+        );
+        assert_eq!(alert.kind, AlertKind::LowBalance);
+        assert_eq!(alert.severity, Severity::Warning);
+        let (_, alert) = balance_alert("GKEEPER", 15_000_000, 25_000_000).unwrap();
+        assert_eq!(alert.message, "GKEEPER has 1.50 XLM, below 2.5");
+        assert_eq!(alert.details, vec![("account", json!("GKEEPER"))]);
+    }
+
+    #[test]
+    fn writes_amounts_of_xlm() {
+        assert_eq!(xlm_amount(50_000_000), "5");
+        assert_eq!(xlm_amount(25_000_000), "2.5");
+        assert_eq!(xlm_amount(1), "0.0000001");
+        assert_eq!(xlm_amount(0), "0");
+    }
+
+    #[test]
+    fn alerts_on_the_keepers_stake() {
+        let min = 1_000;
+        let standing = |stake, eligible| Standing {
+            stake,
+            slashed: 5,
+            eligible,
+        };
+        assert!(stake_alert(Some(&standing(1_100, true)), min).is_none());
+
+        let low = stake_alert(Some(&standing(1_099, true)), min).unwrap();
+        assert_eq!(low.kind, AlertKind::LowStake);
+        assert_eq!(low.severity, Severity::Warning);
+        assert_eq!(
+            low.details,
+            vec![("stake", json!("1099")), ("minStake", json!("1000"))]
+        );
+
+        let out = stake_alert(Some(&standing(900, false)), min).unwrap();
+        assert_eq!(out.kind, AlertKind::KeeperIneligible);
+        assert_eq!(out.severity, Severity::Critical);
+        assert_eq!(out.message, "the keeper can no longer execute jobs");
+        assert_eq!(out.details[2], ("slashed", json!("5")));
+
+        // A keeper that never staked can't execute either.
+        let never = stake_alert(None, min).unwrap();
+        assert_eq!(never.kind, AlertKind::KeeperIneligible);
+        assert_eq!(never.details[0], ("stake", json!("0")));
+    }
+
+    #[test]
+    fn counts_ticks_where_every_send_failed() {
+        let failing = TickSummary {
+            failed: 2,
+            ..TickSummary::default()
+        };
+        let mixed = TickSummary {
+            failed: 2,
+            executed: 1,
+            ..TickSummary::default()
+        };
+        let quiet = TickSummary::default();
+        assert_eq!(next_failed_sends(0, &failing), 1);
+        assert_eq!(next_failed_sends(2, &failing), 3);
+        assert_eq!(next_failed_sends(2, &mixed), 0);
+        assert_eq!(next_failed_sends(2, &quiet), 0);
+
+        let alert = runs_failing_alert(3, 2, 700);
+        assert_eq!(alert.message, "every send has failed for 3 ticks in a row");
+        assert_eq!(
+            alert.details,
+            vec![("lastFailed", json!(2)), ("feeBid", json!(700))]
+        );
+    }
+
+    #[test]
+    fn reports_the_rpc_down() {
+        let urls = vec![
+            "https://a.example/rpc/SECRET".to_string(),
+            "https://b.example/rpc".to_string(),
+        ];
+        let mut endpoints = Endpoints::new(&urls, endpoints::Options::default()).unwrap();
+        endpoints.record_probe(0, None, None);
+        endpoints.record_probe(1, Some(42), Some(Duration::from_millis(30)));
+        endpoints.choose();
+        let one = rpc_down_alert(
+            3,
+            &endpoints,
+            endpoints.active(),
+            false,
+            "connection refused",
+        );
+        assert_eq!(one.kind, AlertKind::RpcDown);
+        assert_eq!(one.severity, Severity::Critical);
+        assert_eq!(one.message, "3 ticks in a row failed");
+        assert_eq!(
+            one.details,
+            vec![
+                ("rpc", json!("b.example")),
+                ("endpoints", json!("a.example: down, b.example: up")),
+                ("error", json!("connection refused")),
+            ]
+        );
+
+        endpoints.record_probe(1, None, None);
+        let all = rpc_down_alert(4, &endpoints, 1, true, "timeout");
+        assert_eq!(
+            all.message,
+            "every RPC endpoint is failing (4 ticks in a row)"
+        );
+    }
+
+    #[test]
+    fn exports_restores_with_the_typescript_names() {
+        let metrics = Metrics::default();
+        let summary = TickSummary {
+            restores: 2,
+            restore_fees: 9_000,
+            ..TickSummary::default()
+        };
+        record(&metrics, &summary, Duration::from_millis(5));
+        let text = metrics.render();
+        for line in [
+            "sorocron_keeper_restores_total 2\n",
+            "sorocron_keeper_restore_fees_stroops_total 9000\n",
+        ] {
+            assert!(text.contains(line), "{line} missing from\n{text}");
+        }
     }
 
     #[test]

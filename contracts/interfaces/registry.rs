@@ -138,6 +138,11 @@ pub trait Contract {
         limit: u32,
     ) -> soroban_sdk::Vec<u64>;
     fn set_keeper_windows(env: soroban_sdk::Env, grace_period: u64) -> Result<(), Error>;
+    fn active_keepers_page(
+        env: soroban_sdk::Env,
+        start: u32,
+        limit: u32,
+    ) -> soroban_sdk::Vec<soroban_sdk::Address>;
     fn set_unbonding_epoch(
         env: soroban_sdk::Env,
         unbonding_epoch: u64,

@@ -264,6 +264,11 @@ pub fn remove_owner_job(env: &Env, owner: &Address, job_id: u64) {
 
 // ---------------------------------------------------------------- keepers
 
+/// Addresses per page of the assigned-window rotation. The rotation is the
+/// concatenation of pages 0..ceil(count / KEEPER_PAGE_SIZE), so no single
+/// storage entry grows with the number of keepers.
+pub const KEEPER_PAGE_SIZE: u32 = 32;
+
 pub fn get_keeper(env: &Env, keeper: &Address) -> Option<Keeper> {
     get_persistent(env, &DataKey::Keeper(keeper.clone()))
 }
@@ -289,34 +294,219 @@ pub fn set_keeper_recent(env: &Env, keeper: &Address, recent: &KeeperRecent) {
     set_persistent(env, &DataKey::KeeperRecent(keeper.clone()), recent);
 }
 
-/// Keepers taking part in assigned windows, in the order they staked.
-pub fn active_keepers(env: &Env) -> Vec<Address> {
+// ------------------------------------------------- assigned-window rotation
+
+fn page_key(page: u32) -> DataKey {
+    DataKey::ActiveKeeperPage(page)
+}
+
+fn get_page(env: &Env, page: u32) -> Vec<Address> {
+    get_persistent(env, &page_key(page)).unwrap_or_else(|| Vec::new(env))
+}
+
+fn set_page(env: &Env, page: u32, list: &Vec<Address>) {
+    set_persistent(env, &page_key(page), list);
+}
+
+fn remove_page(env: &Env, page: u32) {
+    env.storage().persistent().remove(&page_key(page));
+}
+
+/// Whether the rotation is stored in pages. A registry upgraded from v6 or
+/// earlier keeps its rotation in the single `ActiveKeepers` entry until the
+/// first change to it, and reads fall back to that entry until then.
+fn rotation_is_paged(env: &Env) -> bool {
+    env.storage().instance().has(&DataKey::ActiveKeeperCount)
+}
+
+/// The rotation as v6 and earlier stored it: every keeper in one entry.
+fn legacy_rotation(env: &Env) -> Vec<Address> {
     get_persistent(env, &DataKey::ActiveKeepers).unwrap_or_else(|| Vec::new(env))
 }
 
-/// Adds `keeper` to the window rotation if it isn't there and there is room.
-/// Adds `keeper` to the window rotation if there's room; returns whether it
-/// was added.
-pub fn add_active_keeper(env: &Env, keeper: &Address, max: u32) -> bool {
-    let mut list = active_keepers(env);
-    if list.contains(keeper) || list.len() >= max {
-        return false;
+/// Moves a rotation stored by v6 or earlier into pages, keeping its order,
+/// and drops the old entry. Does nothing once the rotation is paged.
+fn migrate_legacy_rotation(env: &Env) {
+    if rotation_is_paged(env) {
+        return;
     }
-    list.push_back(keeper.clone());
-    set_persistent(env, &DataKey::ActiveKeepers, &list);
+    let list = legacy_rotation(env);
+    let count = list.len();
+    let mut start = 0;
+    while start < count {
+        let end = (start + KEEPER_PAGE_SIZE).min(count);
+        set_page(env, start / KEEPER_PAGE_SIZE, &list.slice(start..end));
+        start = end;
+    }
+    env.storage().persistent().remove(&DataKey::ActiveKeepers);
+    set_active_keeper_count(env, count);
+}
+
+/// Total keepers in the rotation.
+pub fn active_keeper_count(env: &Env) -> u32 {
+    match env.storage().instance().get(&DataKey::ActiveKeeperCount) {
+        Some(count) => count,
+        None => legacy_rotation(env).len(),
+    }
+}
+
+fn set_active_keeper_count(env: &Env, count: u32) {
+    env.storage()
+        .instance()
+        .set(&DataKey::ActiveKeeperCount, &count);
+    extend_instance(env);
+}
+
+/// The keeper at `index` in the rotation, reading only the page that holds
+/// it. `assigned_keeper_for` uses this so a run costs the same however many
+/// keepers are staked.
+pub fn active_keeper_at(env: &Env, index: u32) -> Option<Address> {
+    if !rotation_is_paged(env) {
+        return legacy_rotation(env).get(index);
+    }
+    if index >= active_keeper_count(env) {
+        return None;
+    }
+    let page = index / KEEPER_PAGE_SIZE;
+    let offset = index % KEEPER_PAGE_SIZE;
+    get_page(env, page).get(offset)
+}
+
+/// Keepers taking part in assigned windows, in staking order: every page
+/// concatenated. Prefer `active_keepers_page` when there may be many.
+pub fn active_keepers(env: &Env) -> Vec<Address> {
+    if !rotation_is_paged(env) {
+        return legacy_rotation(env);
+    }
+    let count = active_keeper_count(env);
+    let mut out = Vec::new(env);
+    if count == 0 {
+        return out;
+    }
+    let pages = count.div_ceil(KEEPER_PAGE_SIZE);
+    for page in 0..pages {
+        let list = get_page(env, page);
+        for i in 0..list.len() {
+            if let Some(a) = list.get(i) {
+                out.push_back(a);
+            }
+        }
+    }
+    out
+}
+
+/// A page of the rotation, `start` entries in, at most `limit` returned.
+pub fn active_keepers_page(env: &Env, start: u32, limit: u32) -> Vec<Address> {
+    let count = active_keeper_count(env);
+    let mut out = Vec::new(env);
+    if start >= count || limit == 0 {
+        return out;
+    }
+    let end = start.saturating_add(limit).min(count);
+    let mut index = start;
+    while index < end {
+        if let Some(a) = active_keeper_at(env, index) {
+            out.push_back(a);
+        }
+        index += 1;
+    }
+    out
+}
+
+/// Adds `keeper` to the rotation if it isn't already there, appending to the
+/// last page (or opening a new one when it is full). Returns whether it was
+/// added. There is no upper bound on the rotation size.
+pub fn add_active_keeper(env: &Env, keeper: &Address) -> bool {
+    migrate_legacy_rotation(env);
+    let count = active_keeper_count(env);
+    let pages = if count == 0 {
+        0
+    } else {
+        count.div_ceil(KEEPER_PAGE_SIZE)
+    };
+    for page in 0..pages {
+        if get_page(env, page).contains(keeper) {
+            return false;
+        }
+    }
+    let page = if count == 0 {
+        0
+    } else {
+        (count - 1) / KEEPER_PAGE_SIZE
+    };
+    let mut list = get_page(env, page);
+    if list.len() >= KEEPER_PAGE_SIZE {
+        let next = page + 1;
+        let mut fresh = Vec::new(env);
+        fresh.push_back(keeper.clone());
+        set_page(env, next, &fresh);
+    } else {
+        list.push_back(keeper.clone());
+        set_page(env, page, &list);
+    }
+    set_active_keeper_count(env, count + 1);
     true
 }
 
+/// Removes `keeper` from the rotation, keeping the staking order of the rest.
+/// Later entries shift down by one; a page that empties is dropped.
 pub fn remove_active_keeper(env: &Env, keeper: &Address) {
-    let mut list = active_keepers(env);
-    if let Some(index) = list.first_index_of(keeper) {
-        list.remove(index);
-        set_persistent(env, &DataKey::ActiveKeepers, &list);
+    migrate_legacy_rotation(env);
+    let count = active_keeper_count(env);
+    if count == 0 {
+        return;
     }
+    let pages = count.div_ceil(KEEPER_PAGE_SIZE);
+    let mut found: Option<(u32, u32)> = None;
+    for page in 0..pages {
+        let list = get_page(env, page);
+        if let Some(i) = list.first_index_of(keeper) {
+            found = Some((page, i));
+            break;
+        }
+    }
+    let Some((page, index)) = found else {
+        return;
+    };
+    // Collect the whole tail after `index`, shift it down by one, and write
+    // the pages back. O(count) only on unbonding, which is not the hot path.
+    let mut flat = Vec::new(env);
+    for p in 0..pages {
+        let list = get_page(env, p);
+        for i in 0..list.len() {
+            if p == page && i == index {
+                continue;
+            }
+            if let Some(a) = list.get(i) {
+                flat.push_back(a);
+            }
+        }
+    }
+    let new_count = count - 1;
+    let new_pages = if new_count == 0 {
+        0
+    } else {
+        new_count.div_ceil(KEEPER_PAGE_SIZE)
+    };
+    for p in 0..pages {
+        if p >= new_pages {
+            remove_page(env, p);
+        } else {
+            let mut chunk = Vec::new(env);
+            let start = p * KEEPER_PAGE_SIZE;
+            let end = (start + KEEPER_PAGE_SIZE).min(new_count);
+            for i in start..end {
+                if let Some(a) = flat.get(i) {
+                    chunk.push_back(a);
+                }
+            }
+            set_page(env, p, &chunk);
+        }
+    }
+    set_active_keeper_count(env, new_count);
 }
 
 // ---------------------------------------------------------------- targets
-
 pub fn is_target_halted(env: &Env, target: &Address) -> bool {
     env.storage()
         .persistent()

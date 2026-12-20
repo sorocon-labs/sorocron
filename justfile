@@ -46,6 +46,10 @@ costs:
     stellar contract build
     cargo run -p sorocron-bench --release
 
+# Fail if any contract call got more than 10% more expensive (see docs/costs.md).
+costs-check: build
+    cargo run -p sorocron-bench --release -- --check
+
 # Run the TypeScript tests: SDK, React hooks, keeper and app.
 test-ts:
     npm test
@@ -66,6 +70,7 @@ snapshots: build
 # Run what CI runs on a pull request, except the end-to-end job.
 check: lint build test
     bash scripts/contract-snapshots.sh --check
+    cargo run -p sorocron-bench --release -- --check
     cargo fmt --manifest-path keeper-rs/Cargo.toml --check
     cargo clippy --manifest-path keeper-rs/Cargo.toml --all-targets -- -D warnings
     cargo test --manifest-path keeper-rs/Cargo.toml

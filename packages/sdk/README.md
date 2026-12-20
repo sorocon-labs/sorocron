@@ -33,7 +33,14 @@ const upgrade = await cron.pendingUpgrade();       // undefined, or { wasm_hash,
 const offered = await cron.handoversTo(myAddress); // job ids; accept with cron.acceptJobOwner(id)
 ```
 
-`events()` takes server-side topic filters, so a busy registry's other events don't fill the page: `cron.events({ topics: [topicFilter("job_executed", 2)] })`.
+`events()` takes server-side topic filters, so a busy registry's other events don't fill the page: `cron.events({ topics: [topicFilter("job_executed", 2)] })`. Pass topic values instead of a count to match them exactly: `topicFilter("job_executed", [nativeToScVal(7n, { type: "u64" }), "*"])`.
+
+`jobExecutions(jobId)` reads one job's run history that way: only that job's `JobExecuted` events are fetched, page by page, and returned newest first. Runs are only found while the RPC server still keeps their events (hours to a week, depending on the server):
+
+```ts
+const runs = await cron.jobExecutions(7n, { limit: 20 }); // the last 20 runs
+for (const run of runs) console.log(run.run, run.keeper, run.success, run.fee, run.closedAt);
+```
 
 ## Typed events
 
@@ -147,6 +154,7 @@ await cron.createJob(
 | `stake`, `beginUnbonding`, `withdrawStake`, `execute`, `executeBatch` | keeper functions |
 | `config`, `limits`, `version`, `jobCount`, `getJob`, `getJobs`, `allJobs`, `jobsByOwner`, `getKeeper`, `isDue` | views |
 | `getJobArgs` | a job's arguments as stored (`xdr.ScVal[]`), to pass back to `updateJob` unchanged |
+| `jobExecutions`, `recentExecutions` | one job's runs, newest first, or every job's recent runs, from `JobExecuted` events |
 | `prepareSet*`, `prepareProposeAdmin`, `prepareProposeUpgrade`, ... | admin functions, as unsigned transactions (see below) |
 
 ## Admin operations

@@ -1,7 +1,7 @@
 use crate::{
-    events, Error, JobParams, JobUpdate, Limits, Schedule, SoroCron, SoroCronClient,
-    MAX_ACTIVE_KEEPERS, MAX_BATCH, MAX_BPS, MAX_GET_JOBS_LIMIT, MAX_GRACE_PERIOD, MAX_JOB_KEEPERS,
-    MAX_MIN_INTERVAL, MAX_UNBONDING_EPOCH, VERSION,
+    events, Error, JobParams, JobUpdate, Limits, Schedule, SoroCron, SoroCronClient, MAX_BATCH,
+    MAX_BPS, MAX_GET_JOBS_LIMIT, MAX_GRACE_PERIOD, MAX_JOB_KEEPERS, MAX_MIN_INTERVAL,
+    MAX_UNBONDING_EPOCH, VERSION,
 };
 use soroban_sdk::testutils::Deployer as _;
 use soroban_sdk::{
@@ -183,7 +183,7 @@ fn limits_matches_registry_constants() {
             max_get_jobs_limit: MAX_GET_JOBS_LIMIT,
             max_batch: MAX_BATCH,
             max_job_keepers: MAX_JOB_KEEPERS,
-            max_active_keepers: MAX_ACTIVE_KEEPERS,
+            max_active_keepers: 0,
             max_grace_period: MAX_GRACE_PERIOD,
             max_unbonding_epoch: MAX_UNBONDING_EPOCH,
             max_bps: MAX_BPS,
