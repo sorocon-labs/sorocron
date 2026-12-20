@@ -12,9 +12,7 @@
 //! so a demo can open the global switch and close one specific job, or the
 //! other way round.
 
-use soroban_sdk::{
-    contract, contractimpl, symbol_short, Address, Env, Map, Symbol,
-};
+use soroban_sdk::{contract, contractimpl, symbol_short, Address, Env, Map, Symbol};
 
 const ADMIN: Symbol = symbol_short!("ADMIN");
 const READY: Symbol = symbol_short!("READY");
@@ -53,11 +51,7 @@ impl FlagResolver {
     /// SoroCron resolver interface. The job's own flag wins; otherwise the
     /// global flag; otherwise `false`.
     pub fn should_run(env: Env, job_id: u64) -> bool {
-        if let Some(flags) = env
-            .storage()
-            .instance()
-            .get::<_, Map<u64, bool>>(&BY_JOB)
-        {
+        if let Some(flags) = env.storage().instance().get::<_, Map<u64, bool>>(&BY_JOB) {
             if let Some(ready) = flags.get(job_id) {
                 return ready;
             }
