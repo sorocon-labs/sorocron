@@ -20,6 +20,7 @@ import { Link } from "../router";
 import { useNetwork } from "../state/network";
 import { useRegistry } from "../state/registry";
 import { useWallet } from "../state/wallet";
+import { JobBatch, MAX_JOBS_PER_BATCH, type DraftJob } from "./JobBatch";
 import {
   NEW_SCHEDULE,
   KeeperFields,
@@ -94,6 +95,9 @@ export function NewJob() {
 
   const [fee, setFee] = useState("0.1");
   const [prepaid, setPrepaid] = useState("24");
+
+  // Jobs set aside to schedule together with `create_jobs` (#236).
+  const [drafts, setDrafts] = useState<DraftJob[]>([]);
 
   const [submitOpen, setSubmitOpen] = useState(false);
   const [newId, setNewId] = useState<bigint>();
@@ -220,6 +224,15 @@ export function NewJob() {
     setAttempted(false);
     setStep((s) => Math.min(STEPS.length - 1, s + 1));
   };
+  const batchFull = drafts.length >= MAX_JOBS_PER_BATCH;
+  const addToBatch = () => {
+    if (batchFull || ![0, 1, 2].every(valid)) return;
+    const call = `${params.function}(${params.args.length} ${params.args.length === 1 ? "argument" : "arguments"})`;
+    setDrafts([...drafts, { id: Date.now() + drafts.length, params, deposit: funding.deposit, summary: `${call} ${scheduleText}` }]);
+    // Keep the form as it is, so the next job can start from this one.
+    setAttempted(false);
+    setStep(0);
+  };
   const goTo = (i: number) => {
     // Only allow jumping back, or forward over steps that are already valid.
     if (i <= step || [...Array(i).keys()].every(valid)) {
@@ -235,6 +248,13 @@ export function NewJob() {
       <div className="desktop-only">
         <PageHeader title="New job" description="Schedule a contract call. Keepers run it on time and are paid from the deposit." />
       </div>
+
+      <JobBatch
+        drafts={drafts}
+        client={account ? cron : undefined}
+        onRemove={(id) => setDrafts(drafts.filter((d) => d.id !== id))}
+        onClear={() => setDrafts([])}
+      />
 
       <div className="wizard-progress">
         <div className="wizard-progress-text">
@@ -573,6 +593,16 @@ export function NewJob() {
                 Continue <Icon name="arrowRight" size={16} />
               </Button>
             ) : account ? (
+              <span style={{ display: "flex", gap: "0.5rem" }}>
+              <Button
+                variant="ghost"
+                icon="plus"
+                disabled={batchFull || ![0, 1, 2].every(valid)}
+                title={batchFull ? `A batch holds at most ${MAX_JOBS_PER_BATCH} jobs` : undefined}
+                onClick={addToBatch}
+              >
+                Add to batch
+              </Button>
               <Button
                 variant="primary"
                 disabled={!cron || ![0, 1, 2].every(valid)}
@@ -584,6 +614,7 @@ export function NewJob() {
               >
                 Schedule job
               </Button>
+              </span>
             ) : (
               <Button variant="primary" icon="wallet" onClick={promptConnect}>
                 Connect to schedule

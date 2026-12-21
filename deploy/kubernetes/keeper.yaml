@@ -8,6 +8,11 @@
 #
 # One replica: two keepers sharing a key would race each other's sequence
 # numbers. Run more keepers with different keys instead.
+#
+# The ConfigMap sets the same variables, with the same defaults, as the Helm
+# chart (deploy/helm/sorocron-keeper/values.yaml), so switching between the
+# two doesn't change the keeper's behaviour. CI checks that they stay equal.
+# Every variable is described in docs/configuration.md.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -15,14 +20,23 @@ metadata:
 data:
   STELLAR_NETWORK: testnet
   STELLAR_RPC_URL: https://soroban-testnet.stellar.org
+  # STELLAR_RPC_URLS: https://rpc-a.example,https://rpc-b.example   # chart: rpcUrls
+  # SOROCRON_CONTRACT_ID: C...                                       # chart: registry (default: bundled deployment)
   POLL_INTERVAL_MS: "10000"
   BATCH_SIZE: "10"
   FEE_PERCENTILE: p70
   MAX_INCLUSION_FEE: "100000"
   MIN_BALANCE_XLM: "5"
+  MIN_PROFIT_STROOPS: "0"
+  ALERT_FORMAT: generic
+  ALERT_COOLDOWN_MS: "3600000"
+  # Unset keeps the keeper's own default, as in the chart:
+  # RESYNC_EVERY_TICKS: "360"
+  # MAX_COST_PER_JOB_STROOPS: "10000000"
+  # MAX_RESTORE_FEE_STROOPS: "5000000"
+  # TOPUP_STAKE_TO_XLM: "250"
   METRICS_PORT: "9464"
   LOG_FORMAT: json
-  ALERT_FORMAT: generic
 ---
 apiVersion: apps/v1
 kind: Deployment

@@ -1,0 +1,64 @@
+# SoroCron Rust keeper (keeper-rs) as a systemd service.
+#
+#   sudo useradd --system --home /opt/sorocron --shell /usr/sbin/nologin sorocron
+#   sudo install -d -m 750 -o root -g sorocron /etc/sorocron
+#   cargo build --release --locked --manifest-path keeper-rs/Cargo.toml
+#   sudo install -m 755 keeper-rs/target/release/sorocron-keeper /usr/local/bin/sorocron-keeper
+#   sudo install -d /opt/sorocron && sudo cp -r deployments /opt/sorocron/
+#   sudo cp deploy/systemd/sorocron-keeper-rs.service /etc/systemd/system/
+#   sudo install -m 600 -o sorocron keeper.env /etc/sorocron/keeper.env
+#   sudo systemctl enable --now sorocron-keeper-rs
+#   journalctl -u sorocron-keeper-rs -f
+#
+# Same keeper.env as the TypeScript keeper (docs/configuration.md). Run one
+# keeper per key: don't enable this and sorocron-keeper.service with the same
+# STELLAR_SECRET_KEY, or they race each other's sequence numbers.
+
+[Unit]
+Description=SoroCron keeper node (Rust)
+Documentation=https://github.com/sorocon-labs/sorocron/blob/main/docs/guides/keeper-deployment.md
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=sorocron
+Group=sorocron
+# deployments/<network>.json is found from here when SOROCRON_CONTRACT_ID is unset.
+WorkingDirectory=/opt/sorocron
+EnvironmentFile=/etc/sorocron/keeper.env
+Environment=LOG_FORMAT=json METRICS_PORT=9464
+ExecStart=/usr/local/bin/sorocron-keeper
+Restart=on-failure
+RestartSec=10
+KillSignal=SIGTERM
+TimeoutStopSec=60
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictAddressFamilies=AF_INET AF_INET6
+LockPersonality=true
+MemoryDenyWriteExecute=true
+ReadOnlyPaths=/opt/sorocron
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+
+[Install]
+WantedBy=multi-user.target
