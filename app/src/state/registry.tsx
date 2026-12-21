@@ -149,8 +149,7 @@ export function RegistryProvider({ account, children }: { account?: string; chil
   useEffect(() => {
     if (!cron) return;
     void refresh();
-    const timer = setInterval(() => void refresh(), REFRESH_MS);
-    return () => clearInterval(timer);
+    return pollWhileVisible(() => void refresh(), REFRESH_MS);
   }, [cron, refresh]);
 
   return (
@@ -160,6 +159,27 @@ export function RegistryProvider({ account, children }: { account?: string; chil
       {children}
     </RegistryContext.Provider>
   );
+}
+
+/**
+ * Calls `tick` every `ms` while the page is visible (#234). Ticks are skipped
+ * while the tab is hidden, and one runs as soon as it's visible again, so a
+ * background tab spends no RPC calls. Returns a cleanup function.
+ */
+export function pollWhileVisible(tick: () => void, ms: number, doc: Document | undefined = globalThis.document): () => void {
+  const hidden = () => doc?.visibilityState === "hidden";
+  const timer = setInterval(() => {
+    if (!hidden()) tick();
+  }, ms);
+  // One refresh on return, so the page isn't stale until the next tick.
+  const onVisibility = () => {
+    if (!hidden()) tick();
+  };
+  doc?.addEventListener("visibilitychange", onVisibility);
+  return () => {
+    clearInterval(timer);
+    doc?.removeEventListener("visibilitychange", onVisibility);
+  };
 }
 
 export function useRegistry(): RegistryState {

@@ -6,6 +6,7 @@ import { Button, Card, Empty, PageHeader, Segmented, Skeleton, Stat } from "../c
 import { Link, navigate, useRoute } from "../router";
 import { useNow, useRegistry } from "../state/registry";
 import { useWallet } from "../state/wallet";
+import { downloadCsv, jobsToCsv } from "./jobsCsv";
 
 type Filter = "all" | "due" | "scheduled" | "attention" | "inactive";
 
@@ -180,7 +181,23 @@ export function MyJobs() {
 
   return (
     <>
-      <PageHeader hideActionsOnMobile title="My jobs" description="Jobs owned by your connected account." actions={account && newJob} />
+      <PageHeader
+        hideActionsOnMobile
+        title="My jobs"
+        description="Jobs owned by your connected account."
+        actions={
+          account && (
+            <>
+              {mine.length > 0 && (
+                <Button onClick={() => downloadCsv(jobsToCsv(mine, now), "sorocron-jobs.csv")}>
+                  Export CSV
+                </Button>
+              )}
+              {newJob}
+            </>
+          )
+        }
+      />
       {!account ? (
         <section className="card">
           <Empty
