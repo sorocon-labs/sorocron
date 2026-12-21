@@ -9,6 +9,7 @@ import { Link, navigate } from "../router";
 import { useNow, useRegistry } from "../state/registry";
 import { useWallet } from "../state/wallet";
 import { EditJobModal } from "./EditJob";
+import { RunHistory } from "../components/RunHistory";
 
 type Dialog = "fund" | "withdraw" | "pause" | "cancel" | "manage" | "transfer" | "withdraw-offer" | "accept" | "edit" | null;
 
@@ -205,6 +206,7 @@ export function JobDetail({ id }: { id: bigint }) {
           </div>
         </Card>
 
+        <RunHistory job={job} />
       </div>
 
       <div className="action-bar">

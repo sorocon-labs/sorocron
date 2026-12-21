@@ -40,6 +40,7 @@ import { parseArgSpec, parseDaily, parseDuration, parseStatus, parseTime, parseW
 import { settleInChunks } from "./settle.js";
 import { planTopUp } from "./topup.js";
 import { describeChanges, jobUpdate, parseUpdateOptions, type UpdateOptions } from "./jobUpdate.js";
+import { dryRunCreate, dryRunText, dryRunUpdate } from "./dryRun.js";
 import { jobDetailView, jobView, keeperView, registryView, toJson } from "./views.js";
 import { describeJobEvent, jobEventJson, watchJob } from "./watch.js";
 
@@ -187,6 +188,7 @@ jobs
   .option("--resolver <contract>", "only run when this contract's should_run returns true")
   .option("--after <job>", "run once after each new run of this job")
   .option("--keeper <address>", "only this keeper may run it (repeatable)", (v, all: string[]) => [...all, v], [])
+  .option("--dry-run", "simulate create_job and print the parameters, schedule, deposit and fee; send nothing")
   .action(async (o) => {
     const kinds = [o.every, o.daily, o.weekly].filter(Boolean).length;
     if (kinds !== 1) throw new Error("Pass exactly one of --every, --daily or --weekly.");
@@ -223,6 +225,10 @@ jobs
     if (suggestion && fee < suggestion.breakEvenStroops) {
       console.error(`Warning: ${xlm(fee)} is below what a run costs a keeper, so keepers will likely skip this job.`);
     }
+    if (o.dryRun) {
+      const view = await dryRunCreate(cron, params, deposit);
+      return out(view, () => dryRunText(view));
+    }
     const { hash, result } = await cron.createJob(params, deposit);
     sent(
       hash,
@@ -242,7 +248,8 @@ jobs
   .option("--resolver <contract>", 'only run when this contract\'s should_run returns true, or "none"')
   .option("--after <job>", 'run once after each new run of this job, or "none"')
   .option("--keepers <addresses>", 'comma-separated keepers allowed to run it, or "any"')
-  .action(async (id: string, o: UpdateOptions) => {
+  .option("--dry-run", "simulate update_job and print the new settings and fee; send nothing")
+  .action(async (id: string, o: UpdateOptions & { dryRun?: boolean }) => {
     const changes = parseUpdateOptions(o);
     if (Object.keys(changes).length === 0) {
       throw new Error("Nothing to update. Pass at least one of --fee, --max-fee, --every, --runs, --end, --resolver, --after or --keepers.");
@@ -251,6 +258,10 @@ jobs
     const jobId = BigInt(id);
     const [job, args] = await Promise.all([cron.getJob(jobId), cron.getJobArgs(jobId)]);
     if (!job || !args) throw new Error(`Job ${id} doesn't exist (it may have been cancelled).`);
+    if (o.dryRun) {
+      const view = await dryRunUpdate(cron, jobId, jobUpdate(job, args, changes));
+      return out(view, () => dryRunText(view));
+    }
     const { hash } = await cron.updateJob(jobId, jobUpdate(job, args, changes));
     sent(hash, { job_id: jobId, changes }, `Updated job #${id}: ${describeChanges(changes)}.`);
   });

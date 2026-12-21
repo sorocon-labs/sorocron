@@ -491,8 +491,25 @@ export class SoroCron {
     return this.send("create_jobs", { owner: this.publicKey, jobs, deposits });
   }
 
+  /**
+   * Simulates `create_job` without signing or sending it. `create_jobs` is
+   * all-or-nothing, so when a batch is rejected this tells which job the
+   * registry objects to: the promise rejects with that job's `SoroCronError`.
+   */
+  prepareCreateJob(params: JobParams, deposit: bigint): Promise<Prepared<bigint>> {
+    return this.prepare("create_job", { owner: this.publicKey, params, deposit });
+  }
+
   updateJob(jobId: bigint, update: JobUpdate): Promise<Sent<void>> {
     return this.send("update_job", { job_id: jobId, update });
+  }
+
+  /**
+   * Simulates `update_job` without signing or sending it: the registry's
+   * verdict on `update` and its resource fee. `send()` submits it.
+   */
+  prepareUpdateJob(jobId: bigint, update: JobUpdate): Promise<Prepared<void>> {
+    return this.prepare("update_job", { job_id: jobId, update });
   }
 
   fundJob(jobId: bigint, amount: bigint): Promise<Sent<bigint>> {

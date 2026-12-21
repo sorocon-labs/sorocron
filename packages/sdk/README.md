@@ -154,7 +154,9 @@ await cron.createJob(
 | Method | Contract function |
 |---|---|
 | `createJob`, `createJobs` | `create_job`, `create_jobs` |
+| `prepareCreateJob` | simulates `create_job` without sending; when an all-or-nothing `createJobs` batch fails, it shows which job the registry rejects |
 | `updateJob`, `fundJob`, `setJobActive`, `withdrawJobBalance`, `cancelJob` | job owner functions |
+| `prepareUpdateJob` | simulates `update_job` without sending: the registry's verdict and resource fee, for a dry run |
 | `proposeJobOwner`, `acceptJobOwner`, `pendingJobOwner` | job handover (v5 registries) |
 | `pendingUpgrade`, `upgradeDelay` | announced registry upgrades (v5 registries) |
 | `pendingAdmin` | admin handover in progress |
