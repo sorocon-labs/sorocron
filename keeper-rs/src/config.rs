@@ -116,6 +116,27 @@ pub fn parse_secret(secret: &str) -> Result<SigningKey, ConfigError> {
     }
 }
 
+/// Shortest allowed `POLL_INTERVAL_MS`: anything faster hammers the RPC
+/// server, and `0` would poll in a tight loop (#320).
+pub const MIN_POLL_INTERVAL_MS: u64 = 1_000;
+
+/// `POLL_INTERVAL_MS`: unset or empty is the 10 s default; anything else must
+/// be a whole number of milliseconds, at least [`MIN_POLL_INTERVAL_MS`].
+pub fn parse_poll_interval(value: Option<&str>) -> Result<u64, ConfigError> {
+    let Some(raw) = value.map(str::trim).filter(|v| !v.is_empty()) else {
+        return Ok(10_000);
+    };
+    match raw.parse::<u64>() {
+        Ok(ms) if ms >= MIN_POLL_INTERVAL_MS => Ok(ms),
+        Ok(ms) => err(format!(
+            "POLL_INTERVAL_MS must be at least {MIN_POLL_INTERVAL_MS} (got {ms})"
+        )),
+        Err(_) => err(format!(
+            "POLL_INTERVAL_MS must be a whole number of milliseconds (got {raw})"
+        )),
+    }
+}
+
 /// `G...` address of a signing key.
 pub fn address(key: &SigningKey) -> String {
     ed25519::PublicKey(key.verifying_key().to_bytes())
@@ -294,10 +315,7 @@ impl Config {
             None => return err("Set STELLAR_SECRET_KEY (or pass --dry-run to only simulate)"),
         };
         let channels = parse_channels(env::var("CHANNEL_SECRET_KEYS").ok().as_deref())?;
-        let poll_ms: u64 = env::var("POLL_INTERVAL_MS")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(10_000);
+        let poll_ms = parse_poll_interval(env::var("POLL_INTERVAL_MS").ok().as_deref())?;
         let fee = parse_fee_settings(
             env::var("INCLUSION_FEE").ok().as_deref(),
             env::var("FEE_PERCENTILE").ok().as_deref(),
@@ -514,5 +532,44 @@ mod tests {
         assert_eq!(parse_log_format(Some("other")), LogFormat::Text);
         assert_eq!(parse_log_format(Some("json")), LogFormat::Json);
         assert_eq!(parse_log_format(Some(" JSON ")), LogFormat::Json);
+    }
+}
+
+#[cfg(test)]
+mod poll_interval_tests {
+    use super::{parse_poll_interval, MIN_POLL_INTERVAL_MS};
+
+    #[test]
+    fn unset_or_empty_is_the_default() {
+        assert_eq!(parse_poll_interval(None).unwrap(), 10_000);
+        assert_eq!(parse_poll_interval(Some("")).unwrap(), 10_000);
+        assert_eq!(parse_poll_interval(Some("  ")).unwrap(), 10_000);
+    }
+
+    #[test]
+    fn valid_values() {
+        assert_eq!(parse_poll_interval(Some("30000")).unwrap(), 30_000);
+        assert_eq!(parse_poll_interval(Some(" 5000 ")).unwrap(), 5_000);
+        assert_eq!(
+            parse_poll_interval(Some("1000")).unwrap(),
+            MIN_POLL_INTERVAL_MS
+        );
+    }
+
+    #[test]
+    fn unparsable_values_name_the_variable_and_value() {
+        for raw in ["30s", "1e4", "-5", "10.5", "ten"] {
+            let msg = parse_poll_interval(Some(raw)).unwrap_err().to_string();
+            assert!(msg.starts_with("POLL_INTERVAL_MS"), "{msg}");
+            assert!(msg.contains(&format!("(got {raw})")), "{msg}");
+        }
+    }
+
+    #[test]
+    fn zero_and_values_below_the_floor_are_refused() {
+        for raw in ["0", "1", "999"] {
+            let msg = parse_poll_interval(Some(raw)).unwrap_err().to_string();
+            assert!(msg.contains("at least 1000"), "{msg}");
+        }
     }
 }

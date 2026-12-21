@@ -23,6 +23,7 @@
 //! back up to that amount before each tick (`topup`); a dry run does neither.
 
 mod alerts;
+mod cli;
 mod config;
 mod endpoints;
 mod fees;
@@ -741,6 +742,21 @@ impl Shutdown {
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
     let args: Vec<String> = std::env::args().collect();
+    // Unknown flags stop here, before any RPC call or signing (#319).
+    match cli::parse_args(args.get(1..).unwrap_or_default()) {
+        Ok(cli::Command::Help) => {
+            print!("{}", cli::usage());
+            return std::process::ExitCode::SUCCESS;
+        }
+        Ok(cli::Command::Run { .. }) => {}
+        Err(message) => {
+            eprintln!(
+                "{message}
+Run sorocron-keeper --help for usage."
+            );
+            return std::process::ExitCode::from(2);
+        }
+    }
     let config = match Config::from_env(&args) {
         Ok(c) => c,
         Err(e) => {

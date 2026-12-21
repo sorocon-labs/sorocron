@@ -23,7 +23,7 @@ The TypeScript keeper, the CLI and the deploy and demo scripts read environment 
 
 | Variable | Default | Rust keeper | Notes |
 |---|---|---|---|
-| `POLL_INTERVAL_MS` | `10000` | yes | Time between ticks |
+| `POLL_INTERVAL_MS` | `10000` | yes | Time between ticks, in milliseconds. The Rust keeper refuses to start on a value that isn't a whole number or is below `1000` |
 | `BATCH_SIZE` | `10` | yes | Jobs per `execute_batch` (1 to 20) |
 | `MIN_PROFIT_STROOPS` | `0` | yes | Skip batches whose XLM fees do not beat the network cost by this much |
 | `MAX_COST_PER_JOB_STROOPS` | `10000000` | yes | When fees are paid in another token, the most network cost per job a batch may have. `0` sends any batch |
