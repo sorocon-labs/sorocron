@@ -14,9 +14,15 @@ spec:
       app.kubernetes.io/instance: {{ .Release.Name }}
   template:
     metadata:
+      {{- with .Values.podAnnotations }}
+      annotations: {{- toYaml . | nindent 8 }}
+      {{- end }}
       labels:
         app.kubernetes.io/name: sorocron-keeper
         app.kubernetes.io/instance: {{ .Release.Name }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
     spec:
       securityContext:
         runAsNonRoot: true
@@ -55,8 +61,14 @@ spec:
             {{- end }}
             - { name: METRICS_PORT, value: {{ include "sorocron-keeper.envValue" .Values.metrics.port }} }
             - { name: LOG_FORMAT, value: json }
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           envFrom:
             - secretRef: { name: {{ .Values.existingSecret }} }
+            {{- with .Values.extraEnvFrom }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           ports:
             - { name: metrics, containerPort: {{ .Values.metrics.port }} }
           livenessProbe:
