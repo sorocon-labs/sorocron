@@ -35,6 +35,12 @@ restores, signs or sends, so it's safe for trying a new `BATCH_SIZE`,
 `MIN_PROFIT_STROOPS` or fee setting against a live registry. Combine it with
 `--once` for a single report.
 
+Exit codes: with `--once` the keeper exits **0** when its pass succeeded and
+**1** when the tick failed (for example every RPC endpoint was down), so cron,
+CI and Kubernetes CronJobs can detect a failed pass. A configuration or
+startup error also exits 1. The long-running keeper logs failed ticks and keeps
+going; it exits 0 when stopped with Ctrl+C or SIGTERM.
+
 Each tick it:
 
 1. **Syncs its job index from registry events.** It loads every job once at

@@ -16,6 +16,7 @@
 - [A DEX limit order](tutorials/limit-order.md)
 - [Protect a contract from archival](tutorials/ttl-guardian.md)
 - [Liquidation keeper](tutorials/liquidation.md)
+- [Chain two jobs with `after`](tutorials/chaining.md)
 - [Example contracts](examples.md)
 
 # Concepts

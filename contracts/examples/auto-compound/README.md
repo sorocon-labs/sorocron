@@ -29,4 +29,8 @@ h.run(harvest);     // rewards += 100
 h.run(compound);    // principal += 100, rewards = 0
 ```
 
+For a step-by-step walk-through on testnet with the CLI, including what the
+follower does when the leader is paused, unfunded or cancelled, see the
+[chaining tutorial](../../../docs/tutorials/chaining.md).
+
 Back to the [examples index](../README.md).
