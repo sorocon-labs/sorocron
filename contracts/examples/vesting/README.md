@@ -1,8 +1,9 @@
 # vesting
 
 Linear and cliff token vesting. `release_vested(beneficiary)` pays out the
-newly unlocked tokens; the contract is also its own resolver (`should_run_for`),
-so keepers only pay for runs that actually have something to release.
+newly unlocked tokens; the contract is also its own resolver (`should_run`)
+after `watch(job_id, beneficiary)`, so keepers only pay for runs that actually
+have something to release.
 
 ## Constructor
 
@@ -12,8 +13,20 @@ so keepers only pay for runs that actually have something to release.
 
 ```rust
 let h = Harness::new();
-let vesting_id = h.env.register(Vesting, (&h.admin, &token_id));
-let beneficiary = h.funded_account();
+let vesting_id = h
+    .env
+    .register(VestingContract, (h.owner.clone(), h.token.address.clone()));
+let vesting = VestingContractClient::new(&h.env, &vesting_id);
+let beneficiary = Address::generate(&h.env);
+let start = h.env.ledger().timestamp();
+vesting.create_schedule(
+    &beneficiary,
+    &1_000_000,
+    &start,
+    &86_400,
+    &(10 * 86_400),
+    &false,
+);
 
 let mut p = h.params(
     &vesting_id,
@@ -23,6 +36,7 @@ let mut p = h.params(
 );
 p.resolver = Some(vesting_id);
 let job = h.create(&p);
+vesting.watch(&job, &beneficiary);
 ```
 
 Back to the [examples index](../README.md).

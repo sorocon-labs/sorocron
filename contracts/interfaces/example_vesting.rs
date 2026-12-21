@@ -4,6 +4,8 @@
 #[soroban_sdk::contractargs(name = "Args")]
 #[soroban_sdk::contractclient(name = "Client")]
 pub trait Contract {
+    fn watch(env: soroban_sdk::Env, job_id: u64, beneficiary: soroban_sdk::Address);
+    fn should_run(env: soroban_sdk::Env, job_id: u64) -> bool;
     fn get_schedule(
         env: soroban_sdk::Env,
         beneficiary: soroban_sdk::Address,

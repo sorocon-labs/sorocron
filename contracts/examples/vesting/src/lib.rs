@@ -14,6 +14,7 @@ use soroban_sdk::{
 const ADMIN: Symbol = symbol_short!("ADMIN");
 const TOKEN: Symbol = symbol_short!("TOKEN");
 const SCHED: Symbol = symbol_short!("SCHED");
+const JOB: Symbol = symbol_short!("JOB");
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
@@ -166,7 +167,34 @@ impl VestingContract {
         releasable
     }
 
-    /// SoroCron resolver interface: checks if a given beneficiary has releasable tokens.
+    /// Records which beneficiary a SoroCron job releases vested tokens for,
+    /// so this contract can act as that job's resolver. Admin only.
+    pub fn watch(env: Env, job_id: u64, beneficiary: Address) {
+        let admin: Address = env
+            .storage()
+            .instance()
+            .get(&ADMIN)
+            .expect("not initialized");
+        admin.require_auth();
+
+        let key = (JOB, job_id);
+        env.storage().persistent().set(&key, &beneficiary);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, 100_000, 500_000);
+    }
+
+    /// SoroCron resolver interface: checks whether the beneficiary watched for
+    /// `job_id` has releasable vested tokens (`false` for an unknown job).
+    pub fn should_run(env: Env, job_id: u64) -> bool {
+        let key = (JOB, job_id);
+        match env.storage().persistent().get::<_, Address>(&key) {
+            Some(beneficiary) => Self::should_run_for(env, beneficiary),
+            None => false,
+        }
+    }
+
+    /// Checks if a given beneficiary has releasable tokens.
     pub fn should_run_for(env: Env, beneficiary: Address) -> bool {
         Self::releasable_amount(env, beneficiary) > 0
     }
@@ -321,13 +349,61 @@ mod test {
         // left to release and must not pay again.
         client.release_vested(&beneficiary);
     }
+
+    #[test]
+    fn test_should_run_returns_false_for_unknown_job_and_checks_watched_beneficiary() {
+        let (env, _admin, beneficiary, _token_addr, client) = setup_vesting();
+        client.create_schedule(&beneficiary, &1000, &100, &200, &1000, &true);
+
+        assert!(!client.should_run(&99));
+
+        client.watch(&7, &beneficiary);
+        env.ledger().set_timestamp(299);
+        assert!(!client.should_run(&7));
+        assert!(!client.should_run(&99));
+
+        env.ledger().set_timestamp(600);
+        assert!(client.should_run(&7));
+        assert!(!client.should_run(&99));
+
+        client.release_vested(&beneficiary);
+        assert!(!client.should_run(&7));
+    }
+
+    #[test]
+    fn test_only_admin_can_watch_job() {
+        use soroban_sdk::{
+            testutils::{MockAuth, MockAuthInvoke},
+            IntoVal,
+        };
+
+        let (env, _admin, beneficiary, _token_addr, client) = setup_vesting();
+        let stranger = Address::generate(&env);
+
+        env.mock_auths(&[MockAuth {
+            address: &stranger,
+            invoke: &MockAuthInvoke {
+                contract: &client.address,
+                fn_name: "watch",
+                args: (7u64, beneficiary.clone()).into_val(&env),
+                sub_invokes: &[],
+            },
+        }]);
+        assert!(client.try_watch(&7, &beneficiary).is_err());
+
+        env.mock_all_auths();
+        client.watch(&7, &beneficiary);
+    }
 }
 
 /// Vesting released by a SoroCron job, end to end through the registry (#19).
 #[cfg(test)]
 mod registry_integration {
     use super::*;
-    use soroban_sdk::{testutils::Address as _, vec, IntoVal};
+    use soroban_sdk::{
+        testutils::{Address as _, Ledger},
+        vec, IntoVal,
+    };
     use sorocron_testkit::Harness;
 
     const TOTAL: i128 = 1_200_000;
@@ -367,5 +443,51 @@ mod registry_integration {
         assert_eq!(h.job(job).runs, 4);
     }
 
-    use soroban_sdk::testutils::Ledger;
+    #[test]
+    fn readme_job_waits_for_cliff_then_releases_once_tokens_vest() {
+        let h = Harness::new();
+        let vesting_id = h
+            .env
+            .register(VestingContract, (h.owner.clone(), h.token.address.clone()));
+        let vesting = VestingContractClient::new(&h.env, &vesting_id);
+        let beneficiary = Address::generate(&h.env);
+        let start = h.env.ledger().timestamp();
+        vesting.create_schedule(
+            &beneficiary,
+            &1_000_000,
+            &start,
+            &86_400,
+            &(10 * 86_400),
+            &false,
+        );
+
+        let mut p = h.params(
+            &vesting_id,
+            "release_vested",
+            vec![&h.env, beneficiary.into_val(&h.env)],
+            86_400, // daily
+        );
+        p.resolver = Some(vesting_id);
+        let job = h.create(&p);
+        vesting.watch(&job, &beneficiary);
+
+        assert!(!vesting.should_run(&(job + 1)));
+
+        // Before the cliff opens, the resolver answers false and the job cannot run.
+        assert!(!h.is_due(job));
+        assert!(h.cron.try_execute(&h.keeper, &job).is_err());
+        h.advance(86_400 - 1);
+        assert!(!h.is_due(job));
+        assert!(h.cron.try_execute(&h.keeper, &job).is_err());
+        assert_eq!(h.job(job).runs, 0);
+        assert_eq!(h.token.balance(&beneficiary), 0);
+
+        // Once the cliff passes, 10% (100_000) is vested and the job executes.
+        h.advance(1);
+        assert!(h.is_due(job));
+        h.run(job);
+        assert_eq!(h.token.balance(&beneficiary), 100_000);
+        assert_eq!(h.job(job).runs, 1);
+        assert!(!vesting.should_run(&job));
+    }
 }
