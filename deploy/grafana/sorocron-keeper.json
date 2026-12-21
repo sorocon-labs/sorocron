@@ -2,7 +2,7 @@
   "__inputs": [],
   "title": "SoroCron keeper",
   "uid": "sorocron-keeper",
-  "description": "Runs, earnings, balances, tick health, RPC endpoints and restores for SoroCron keepers. See docs/guides/keeper-deployment.md.",
+  "description": "Runs, earnings, balances, stake, tick health, RPC endpoints and restores for SoroCron keepers. See docs/guides/keeper-deployment.md.",
   "tags": [
     "sorocron",
     "stellar",
@@ -627,13 +627,127 @@
       "description": "Stroops. A bid stuck at the maximum means congestion beyond MAX_INCLUSION_FEE."
     },
     {
+      "id": 23,
+      "type": "row",
+      "title": "Stake",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 30,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 24,
+      "type": "timeseries",
+      "title": "Stake against the minimum",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 31,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sorocron_keeper_stake_stroops{job=~\"$job\",instance=~\"$instance\"} / 1e7",
+          "legendFormat": "stake {{instance}}"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sorocron_keeper_min_stake_stroops{job=~\"$job\",instance=~\"$instance\"} / 1e7",
+          "legendFormat": "minimum {{instance}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "description": "XLM. Stake below the minimum means the keeper can no longer execute."
+    },
+    {
+      "id": 25,
+      "type": "stat",
+      "title": "Unbonding finishes",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 31,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max(sorocron_keeper_unbonding_at_seconds{job=~\"$job\",instance=~\"$instance\"}) * 1000 > 0",
+          "legendFormat": "{{instance}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dateTimeFromNow",
+          "noValue": "not unbonding"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "description": "When unbonding stake becomes withdrawable. Empty when the keeper is not unbonding."
+    },
+    {
       "id": 14,
       "type": "row",
       "title": "Ticks and RPC",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 30,
+        "y": 39,
         "w": 24,
         "h": 1
       },
@@ -649,7 +763,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 31,
+        "y": 40,
         "w": 8,
         "h": 7
       },
@@ -695,7 +809,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 31,
+        "y": 40,
         "w": 8,
         "h": 7
       },
@@ -741,7 +855,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 31,
+        "y": 40,
         "w": 8,
         "h": 7
       },
@@ -788,7 +902,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 38,
+        "y": 47,
         "w": 12,
         "h": 7
       },
@@ -836,7 +950,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 38,
+        "y": 47,
         "w": 12,
         "h": 7
       },
@@ -880,7 +994,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 45,
+        "y": 54,
         "w": 24,
         "h": 1
       },
@@ -896,7 +1010,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 46,
+        "y": 55,
         "w": 12,
         "h": 7
       },
@@ -942,7 +1056,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 46,
+        "y": 55,
         "w": 12,
         "h": 7
       },

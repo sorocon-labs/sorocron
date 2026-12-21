@@ -644,6 +644,47 @@ async fn check_stake(registry: &Registry, min_stake: i128, alerts: &mut Alerter,
     }
 }
 
+/// Stake, the registry minimum and unbonding time. A keeper below
+/// `min_stake` or unbonding can't execute, but ticks still succeed, so
+/// these gauges are what the dashboard and alerts watch.
+fn record_stake_gauges(metrics: &Metrics, keeper: Option<&topup::KeeperStake>, min_stake: i128) {
+    let stake = keeper.map_or(0, |k| k.stake);
+    let unbonding_at = keeper.and_then(|k| k.unbonding_at).unwrap_or(0);
+    metrics.set(
+        "sorocron_keeper_stake_stroops",
+        "Keeper's stake in stroops",
+        stake as f64,
+    );
+    metrics.set(
+        "sorocron_keeper_min_stake_stroops",
+        "Registry minimum stake in stroops",
+        min_stake as f64,
+    );
+    metrics.set(
+        "sorocron_keeper_unbonding_at_seconds",
+        "Unix time the keeper's unbonding finishes, 0 when not unbonding",
+        unbonding_at as f64,
+    );
+}
+
+/// Reads `get_keeper` and `config.min_stake` and exports the three gauges.
+/// A failed read is logged and leaves the last values in place.
+async fn record_stake(
+    registry: &Registry,
+    metrics: &Metrics,
+    min_stake: &mut i128,
+    logger: Logger,
+) {
+    match registry.settings().await {
+        Ok(settings) => *min_stake = settings.min_stake,
+        Err(e) => logger.warn(format!("could not read the registry minimum stake: {e}")),
+    }
+    match registry.get_keeper().await {
+        Ok(keeper) => record_stake_gauges(metrics, keeper.as_ref(), *min_stake),
+        Err(e) => logger.warn(format!("could not read the keeper's stake: {e}")),
+    }
+}
+
 /// The bid the next tick starts with and its ceiling, which the
 /// `SoroCronKeeperFeeBidMaxed` alert compares.
 fn record_fees(metrics: &Metrics, fees: &FeeStrategy, max_inclusion_fee: u32) {
@@ -848,6 +889,7 @@ Run sorocron-keeper --help for usage."
         }
     };
     let fee_is_native = settings.fee_is_native;
+    let mut min_stake = settings.min_stake;
     logger.info(format!(
         "keeper {} on {network}, batches of {batch_size}{}{}{}{}{}",
         registry.keeper_address(),
@@ -928,13 +970,15 @@ Run sorocron-keeper --help for usage."
             )
             .await;
             if alerts.enabled() && !accounts.is_empty() && accounts[0] == keeper {
-                check_stake(&registry, settings.min_stake, &mut alerts, logger).await;
+                check_stake(&registry, min_stake, &mut alerts, logger).await;
             }
         }
         ticks += 1;
         if top_up_stake_to > 0 && !dry_run {
             top_up_stake(&registry, top_up_stake_to, fees.current(), logger).await;
         }
+        // After a top-up, so the gauges show the stake the tick runs with.
+        record_stake(&registry, &metrics, &mut min_stake, logger).await;
 
         let started = Instant::now();
         match tick(
@@ -1049,6 +1093,89 @@ mod tests {
         assert!(metrics
             .render()
             .contains("sorocron_keeper_inclusion_fee_stroops 1500\n"));
+    }
+
+    fn stake_keeper(stake: i128, unbonding_at: Option<u64>) -> topup::KeeperStake {
+        topup::KeeperStake {
+            stake,
+            unbonding_at,
+        }
+    }
+
+    #[test]
+    fn exports_stake_against_the_minimum_when_staked() {
+        let metrics = Metrics::default();
+        record_stake_gauges(
+            &metrics,
+            Some(&stake_keeper(150_000_000, None)),
+            100_000_000,
+        );
+        let text = metrics.render();
+        assert!(
+            text.contains("sorocron_keeper_stake_stroops 150000000\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("sorocron_keeper_min_stake_stroops 100000000\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("sorocron_keeper_unbonding_at_seconds 0\n"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn exports_stake_below_the_minimum() {
+        let metrics = Metrics::default();
+        record_stake_gauges(&metrics, Some(&stake_keeper(40_000_000, None)), 100_000_000);
+        let text = metrics.render();
+        assert!(
+            text.contains("sorocron_keeper_stake_stroops 40000000\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("sorocron_keeper_min_stake_stroops 100000000\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("sorocron_keeper_unbonding_at_seconds 0\n"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn exports_unbonding_at_and_zero_when_not_unbonding() {
+        let metrics = Metrics::default();
+        record_stake_gauges(
+            &metrics,
+            Some(&stake_keeper(150_000_000, Some(1_800_000_000))),
+            100_000_000,
+        );
+        assert!(metrics
+            .render()
+            .contains("sorocron_keeper_unbonding_at_seconds 1800000000\n"));
+
+        record_stake_gauges(
+            &metrics,
+            Some(&stake_keeper(150_000_000, None)),
+            100_000_000,
+        );
+        assert!(metrics
+            .render()
+            .contains("sorocron_keeper_unbonding_at_seconds 0\n"));
+    }
+
+    #[test]
+    fn missing_keeper_exports_zero_stake_and_not_unbonding() {
+        let metrics = Metrics::default();
+        record_stake_gauges(&metrics, None, 100_000_000);
+        let text = metrics.render();
+        assert!(text.contains("sorocron_keeper_stake_stroops 0\n"), "{text}");
+        assert!(
+            text.contains("sorocron_keeper_unbonding_at_seconds 0\n"),
+            "{text}"
+        );
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 Label: `module:keeper`
 
-Keepers watch the registry for due jobs, execute them and earn the job fee. SoroCron ships two keepers that read the same environment variables and export the same Prometheus metric names.
+Keepers watch the registry for due jobs, execute them and earn the job fee. SoroCron ships two keepers that read the same environment variables and export the same Prometheus metric names, including `sorocron_keeper_stake_stroops`, `sorocron_keeper_min_stake_stroops` and `sorocron_keeper_unbonding_at_seconds`.
 
 ## Paths
 

@@ -20,7 +20,7 @@ Everything needed to run keepers in production and to know where the contracts l
 
 ```bash
 docker build -f keeper-bot/Dockerfile -t sorocron-keeper .
-node scripts/check-monitoring.mjs      # dashboard and alerts only use exported metrics
+node scripts/check-monitoring.mjs      # dashboard and alerts only use exported metrics; both keepers export the stake gauges
 ```
 
 The release workflow redeploys testnet on every release tag, checks weekly that the registry still exists, and opens a PR updating `deployments/testnet.json` when it redeploys.
