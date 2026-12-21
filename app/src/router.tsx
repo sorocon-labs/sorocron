@@ -58,6 +58,44 @@ export function href(route: Route): string {
   }
 }
 
+const APP_NAME = "SoroCron";
+
+/**
+ * The browser tab title for a route (#333), so open tabs and history entries
+ * can be told apart: "Jobs · SoroCron", "Job #12 · SoroCron" and so on.
+ */
+export function title(route: Route): string {
+  const page = (() => {
+    switch (route.name) {
+      case "overview":
+        return undefined;
+      case "jobs":
+        return "Jobs";
+      case "job":
+        return `Job #${route.id}`;
+      case "my-jobs":
+        return "My jobs";
+      case "new":
+        return "New job";
+      case "keeper":
+        return "Keeper";
+      case "registry":
+        return "Registry";
+      case "not-found":
+        return "Not found";
+    }
+  })();
+  return page ? `${page} · ${APP_NAME}` : APP_NAME;
+}
+
+/** Keeps `document.title` in step with the route (#333). */
+export function useDocumentTitle(route: Route) {
+  const text = title(route);
+  useEffect(() => {
+    document.title = text;
+  }, [text]);
+}
+
 export function navigate(route: Route) {
   window.location.hash = href(route);
 }

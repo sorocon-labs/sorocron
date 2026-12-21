@@ -11,7 +11,8 @@ import { Keeper } from "./pages/Keeper";
 import { NewJob } from "./pages/NewJob";
 import { Overview } from "./pages/Overview";
 import { Registry } from "./pages/Registry";
-import { Link, navigate, useRoute, type Route } from "./router";
+import { ErrorBoundary } from "./components/ErrorBoundary";
+import { Link, href, navigate, useDocumentTitle, useRoute, type Route } from "./router";
 import { NETWORK_OPTIONS, NetworkProvider, explorerUrl, useNetwork } from "./state/network";
 import { DOCS_URL, RegistryProvider, useNow, useRegistry } from "./state/registry";
 import { UpgradeBanner } from "./components/UpgradeBanner";
@@ -102,15 +103,21 @@ const FLOWS: Route["name"][] = ["new"];
 
 function Shell() {
   const route = useRoute();
-  const { error, refresh, jobs } = useRegistry();
+  const { error, refresh, jobs, allJobsLoaded } = useRegistry();
   const { problem } = useNetwork();
   const { connectOpen, closeConnect, networkWarning } = useWallet();
   const [more, setMore] = useState(false);
   const now = useNow();
-  const due = jobs.filter((j) => jobStatus(j, now) === "due").length;
+  // The full list is only loaded on pages that show it (#335); elsewhere the
+  // badge keeps the count from the last time it was.
+  const dueNow = allJobsLoaded ? jobs.filter((j) => jobStatus(j, now) === "due").length : undefined;
+  const lastDue = useRef(0);
+  if (dueNow !== undefined) lastDue.current = dueNow;
+  const due = dueNow ?? lastDue.current;
   const flow = FLOWS.includes(route.name);
 
   useEffect(() => setMore(false), [route]);
+  useDocumentTitle(route);
 
   return (
     <div className={`shell ${flow ? "is-flow" : ""}`}>
@@ -178,7 +185,9 @@ function Shell() {
         )}
         <UpgradeBanner />
         <div className="page" key={route.name === "job" ? `job-${route.id}` : route.name}>
-          <Page route={route} />
+          <ErrorBoundary resetKey={`${route.name}:${href(route)}`}>
+            <Page route={route} />
+          </ErrorBoundary>
         </div>
       </main>
 

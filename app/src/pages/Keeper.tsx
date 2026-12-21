@@ -5,6 +5,7 @@ import { Icon } from "../components/Icon";
 import { Address, Badge, Button, Card, Empty, Facts, PageHeader, Skeleton, Stat, relative } from "../components/ui";
 import { AmountModal, ConfirmModal } from "../modals";
 import { Link } from "../router";
+import { useAllJobs } from "../state/jobs";
 import { describe, useNow, useRegistry } from "../state/registry";
 import { useWallet } from "../state/wallet";
 
@@ -17,7 +18,9 @@ cp .env.example .env   # set STELLAR_SECRET_KEY
 npm run keeper`;
 
 export function Keeper() {
-  const { cron, config, keeper, keeperStats, jobs, loading } = useRegistry();
+  const { cron, config, keeper, keeperStats } = useRegistry();
+  // Due jobs can belong to anyone, so this page needs the full list (#335).
+  const { jobs, loading } = useAllJobs();
   const { account, promptConnect } = useWallet();
   const now = useNow();
   const [dialog, setDialog] = useState<Dialog>(null);

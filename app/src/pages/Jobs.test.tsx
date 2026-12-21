@@ -189,7 +189,7 @@ describe("Jobs page pagination (#336)", () => {
   it("pages My jobs under its own hash route", async () => {
     window.history.replaceState(null, "", "/#/my-jobs");
     state.account = OWNER;
-    state.registry = { jobs: makeJobs(65), loading: false, refresh: vi.fn() };
+    state.registry = { jobs: [], myJobs: makeJobs(65), incomingJobs: [], loading: false, refresh: vi.fn() };
     render(<MyJobs />);
 
     expect(screen.getByText("Showing 1–50 of 65")).toBeTruthy();

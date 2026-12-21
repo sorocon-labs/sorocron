@@ -34,7 +34,9 @@ function setup({ account, handovers = new Map<bigint, string>() }: { account?: s
     fundJob: vi.fn(),
   };
   state.account = account;
-  state.registry = { jobs: [job(1, { balance: 50_000_000n })], loading: false, refresh: vi.fn(), cron, handovers };
+  const jobs = [job(1, { balance: 50_000_000n })];
+  // My jobs reads the account's own jobs and the ones offered to it (#335).
+  state.registry = { jobs, myJobs: jobs.filter((j) => j.owner === account), incomingJobs: jobs.filter((j) => j.owner !== account), loading: false, refresh: vi.fn(), cron, handovers };
 }
 
 async function violations(): Promise<string[]> {
