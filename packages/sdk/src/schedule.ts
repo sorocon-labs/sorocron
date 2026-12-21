@@ -70,13 +70,18 @@ export function formatAmount(amount: bigint, decimals = 7): string {
   return `${negative ? "-" : ""}${whole}${frac ? `.${frac}` : ""}`;
 }
 
-/** Parses a decimal string such as `"1.5"` into base units. Throws on bad input. */
+/**
+ * Parses a decimal string such as `"1.5"` into base units. A missing whole
+ * part (`".5"`) or fraction (`"1."`) is allowed, but not both. Throws on
+ * bad input: signs, exponents and `"."` alone.
+ */
 export function parseAmount(text: string, decimals = 7): bigint {
-  const match = /^\s*(\d+)(?:\.(\d*))?\s*$/.exec(text);
+  const match = /^\s*(?:(\d+)(?:\.(\d*))?|\.(\d+))\s*$/.exec(text);
   if (!match) throw new Error(`Not an amount: "${text}"`);
-  const frac = match[2] ?? "";
+  const whole = match[1] ?? "0";
+  const frac = match[2] ?? match[3] ?? "";
   if (frac.length > decimals) throw new Error(`At most ${decimals} decimal places`);
-  return BigInt(match[1]) * 10n ** BigInt(decimals) + BigInt(frac.padEnd(decimals, "0") || "0");
+  return BigInt(whole) * 10n ** BigInt(decimals) + BigInt(frac.padEnd(decimals, "0") || "0");
 }
 
 /** Builders for a job's `schedule`. Calendar times are UTC; weekday 0 is Monday. */

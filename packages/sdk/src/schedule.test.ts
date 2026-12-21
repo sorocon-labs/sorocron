@@ -133,6 +133,22 @@ describe("formatAmount and parseAmount", () => {
     expect(() => parseAmount("-1")).toThrow("Not an amount");
     expect(() => parseAmount("1.12345678")).toThrow("At most 7 decimal places");
   });
+
+  it("accept a fraction with no whole part (#326)", () => {
+    expect(parseAmount(".5")).toBe(5_000_000n);
+    expect(parseAmount("0.5")).toBe(5_000_000n);
+    expect(parseAmount("0.50")).toBe(5_000_000n);
+    expect(parseAmount(" .5 ")).toBe(5_000_000n);
+    expect(parseAmount(".0000001")).toBe(1n);
+    expect(parseAmount(".25", 2)).toBe(25n);
+  });
+
+  it("still refuse a bare point, empty input, signs and exponents (#326)", () => {
+    for (const bad of [".", " . ", "", "   ", "-1", "+1", "-.5", "1e3", ".5e1", "..5", "1.2.3"]) {
+      expect(() => parseAmount(bad), JSON.stringify(bad)).toThrow(`Not an amount: "${bad}"`);
+    }
+    expect(() => parseAmount(".12345678")).toThrow("At most 7 decimal places");
+  });
 });
 
 describe("describeSchedule", () => {
