@@ -264,7 +264,9 @@ const simple = (
   jobs
     .command(withAmount ? `${name} <id> <amount>` : `${name} <id>`)
     .description(description)
-    .action(async (id: string, amount?: string) => {
+    .action(async (id: string, maybeAmount?: unknown) => {
+      // Without an <amount> argument commander passes its options object here.
+      const amount = withAmount && typeof maybeAmount === "string" ? maybeAmount : undefined;
       const { hash } = await run(await client(true), BigInt(id), amount);
       sent(hash, { job_id: BigInt(id), ...(amount ? { amount: parseAmount(amount) } : {}) }, done.replace("{id}", id));
     });

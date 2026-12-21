@@ -45,6 +45,7 @@ import { Quarantine } from "./quarantine.js";
 import { planTopUp } from "./topup.js";
 import { tick, tickSummaryLine, type BatchClient, type TickSummary } from "./tick.js";
 import { UpgradeWatch } from "./upgrades.js";
+import { keeperExitCode } from "./exitCode.js";
 
 const once = process.argv.includes("--once");
 /** Simulate only: never fund, stake, restore, sign or send (#113). */
@@ -264,6 +265,9 @@ async function main() {
     if (!once && !stopping) await new Promise((r) => setTimeout(r, settings.pollIntervalMs));
   } while (!once && !stopping);
   metricsServer?.close();
+  // A failed --once pass exits 1 so cron and CI notice (#318). `failedTicks`
+  // is reset by every good tick, so it's non-zero only if the pass failed.
+  process.exitCode = keeperExitCode(once, failedTicks);
 }
 
 /** Asks every endpoint for its latest ledger, in parallel, each with a timeout. */
