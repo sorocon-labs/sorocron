@@ -1,0 +1,82 @@
+# A complete local SoroCron stack: a private Stellar network, the contracts
+# deployed to it, and a keeper executing jobs (#243).
+#
+#   stellar contract build                                  # once, builds target/wasm32v1-none/release/*.wasm
+#   docker compose -f deploy/compose/local.yml up --build
+#
+# Nothing is written to your checkout: the deployer works on a copy and hands
+# the keeper its settings through the `deployment` volume. The network is
+# ephemeral, so every `up` deploys fresh contracts. Stop with `down -v`.
+name: sorocron-local
+
+services:
+  stellar:
+    image: stellar/quickstart:latest
+    command: ["--local"]
+    ports:
+      - "8000:8000"   # RPC at /rpc, Friendbot at /friendbot, Horizon at /
+    healthcheck:
+      # Healthy once RPC reports healthy and Friendbot answers (any non-5xx).
+      test:
+        - CMD-SHELL
+        - >-
+          curl -sf -X POST -H 'Content-Type: application/json'
+          -d '{"jsonrpc":"2.0","id":1,"method":"getHealth"}' http://localhost:8000/rpc | grep -q '"healthy"'
+          && code=$$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/friendbot)
+          && [ "$$code" != "000" ] && [ "$${code#5}" = "$$code" ]
+      interval: 5s
+      timeout: 5s
+      retries: 120
+      start_period: 20s
+
+  # One-shot: deploys the contracts with `npm run deploy` (and, unless
+  # SOROCRON_DEMO=0, schedules the demo jobs), then exits.
+  deploy:
+    image: node:22-slim
+    depends_on:
+      stellar:
+        condition: service_healthy
+    environment:
+      STELLAR_NETWORK: local
+      STELLAR_RPC_URL: http://stellar:8000/rpc
+      FRIENDBOT_URL: http://stellar:8000/friendbot
+      SOROCRON_DEMO: ${SOROCRON_DEMO:-1}
+    volumes:
+      - ../..:/src:ro
+      - deployment:/deployment
+    working_dir: /app
+    entrypoint: ["bash", "-euo", "pipefail", "-c"]
+    command:
+      - |
+        if ! ls /src/target/wasm32v1-none/release/*.wasm >/dev/null 2>&1; then
+          echo "No contract WASM found. Run 'stellar contract build' in the repository first." >&2
+          exit 1
+        fi
+        # Work on a copy so the checkout's keeper-bot/.env is never touched.
+        tar -C /src --exclude=./.git --exclude='*/node_modules' --exclude=./node_modules \
+            --exclude=./target/debug --exclude=./target/release --exclude=./keeper-bot/.env \
+            --exclude='./keeper-bot/.env.*' -cf - . | tar -xf -
+        npm ci --no-audit --no-fund -w @sorocron/sdk -w sorocron-keeper-bot
+        npm run deploy -w sorocron-keeper-bot
+        if [ "$${SOROCRON_DEMO}" != "0" ]; then npm run demo -w sorocron-keeper-bot; fi
+        cp keeper-bot/.env /deployment/keeper.env
+        echo "Deployment settings written for the keeper."
+
+  keeper:
+    build:
+      context: ../..
+      dockerfile: keeper-bot/Dockerfile
+    depends_on:
+      deploy:
+        condition: service_completed_successfully
+    volumes:
+      - deployment:/deployment:ro
+    # Load the deployer's settings (secret key, registry id, RPC URL), then
+    # run the keeper exactly as the image would.
+    entrypoint: ["sh", "-c", "set -a && . /deployment/keeper.env && set +a && exec node dist/keeper.js"]
+    restart: unless-stopped
+    ports:
+      - "9464:9464"   # /metrics and /healthz
+
+volumes:
+  deployment:

@@ -1,0 +1,182 @@
+# Unit tests for alerts.yml (#242): one test per alert, each checking that the
+# alert fires for the series it is meant for. CI runs:
+#
+#   promtool test rules deploy/prometheus/alerts.test.yml
+#
+# Series use the labels a scraped keeper carries (instance, job).
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+
+  - name: SoroCronKeeperStalled fires after 2m without a tick
+    interval: 1m
+    input_series:
+      # Last tick at t=0, never again.
+      - series: 'sorocron_keeper_last_tick_timestamp_seconds{instance="keeper-1:9464",job="sorocron-keeper"}'
+        values: "0x10"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: SoroCronKeeperStalled
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: SoroCronKeeperStalled
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              instance: keeper-1:9464
+              job: sorocron-keeper
+            exp_annotations:
+              description: 'The RPC may be down, the keeper may have crashed, or it may be out of XLM. Check its logs and /healthz.'
+              summary: 'Keeper keeper-1:9464 hasn''t finished a tick for over a minute'
+
+  - name: SoroCronKeeperTickErrors fires on more than 5 failed ticks in 10m
+    interval: 1m
+    input_series:
+      - series: 'sorocron_keeper_tick_errors_total{instance="keeper-1:9464",job="sorocron-keeper"}'
+        values: "0+1x15"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: SoroCronKeeperTickErrors
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: keeper-1:9464
+              job: sorocron-keeper
+            exp_annotations:
+              description: 'Ticks are throwing before they finish, usually because RPC calls fail.'
+              summary: 'Keeper keeper-1:9464 had 10 failed ticks in 10 minutes'
+
+  - name: SoroCronKeeperSendsFailing fires when over 20% of runs fail for 15m
+    interval: 1m
+    input_series:
+      # 1 failed and 1 executed per minute: 50% failed.
+      - series: 'sorocron_keeper_jobs_total{instance="keeper-1:9464",job="sorocron-keeper",outcome="failed"}'
+        values: "0+1x60"
+      - series: 'sorocron_keeper_jobs_total{instance="keeper-1:9464",job="sorocron-keeper",outcome="executed"}'
+        values: "0+1x60"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: SoroCronKeeperSendsFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: keeper-1:9464
+            exp_annotations:
+              description: 'Fee bids may be too low, another keeper may be winning the runs, or the RPC is struggling.'
+              summary: 'Over 20% of keeper keeper-1:9464''s runs fail to send'
+
+  - name: SoroCronKeeperDueJobsNotExecuted fires when due jobs sit for 30m
+    interval: 1m
+    input_series:
+      - series: 'sorocron_keeper_jobs_due{instance="keeper-1:9464",job="sorocron-keeper"}'
+        values: "3x90"
+      - series: 'sorocron_keeper_jobs_total{instance="keeper-1:9464",job="sorocron-keeper",outcome="executed"}'
+        values: "7x90"
+    alert_rule_test:
+      - eval_time: 75m
+        alertname: SoroCronKeeperDueJobsNotExecuted
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: keeper-1:9464
+              job: sorocron-keeper
+            exp_annotations:
+              description: 'Check MIN_PROFIT_STROOPS, restrictive fee caps such as MAX_INCLUSION_FEE, and whether the job''s keeper allowlist includes this keeper.'
+              summary: 'Keeper keeper-1:9464 has due jobs but none are executing'
+
+  - name: SoroCronKeeperLowBalance fires below 5 XLM
+    interval: 1m
+    input_series:
+      # 4 XLM = 40,000,000 stroops.
+      - series: 'sorocron_keeper_balance_stroops{instance="keeper-1:9464",job="sorocron-keeper",account="GKEEPER"}'
+        values: "40000000x10"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SoroCronKeeperLowBalance
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: keeper-1:9464
+              account: GKEEPER
+            exp_annotations:
+              description: 'Fund the keeper or channel account before its sends start failing.'
+              summary: 'GKEEPER has 4 XLM left'
+
+  - name: SoroCronKeeperFeeBidMaxed fires when bidding the max fee for 10m
+    interval: 1m
+    input_series:
+      - series: 'sorocron_keeper_inclusion_fee_stroops{instance="keeper-1:9464",job="sorocron-keeper"}'
+        values: "100000x20"
+      - series: 'sorocron_keeper_max_inclusion_fee_stroops{instance="keeper-1:9464",job="sorocron-keeper"}'
+        values: "100000x20"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: SoroCronKeeperFeeBidMaxed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: keeper-1:9464
+              job: sorocron-keeper
+            exp_annotations:
+              description: 'The network is more congested than MAX_INCLUSION_FEE allows for; raise it or accept slower runs.'
+              summary: 'Keeper keeper-1:9464 is bidding its maximum inclusion fee'
+
+  - name: SoroCronKeeperRpcEndpointDown fires after an endpoint is down 10m
+    interval: 1m
+    input_series:
+      - series: 'sorocron_keeper_rpc_up{instance="keeper-1:9464",job="sorocron-keeper",endpoint="https://rpc-a.example"}'
+        values: "0x20"
+      - series: 'sorocron_keeper_rpc_up{instance="keeper-1:9464",job="sorocron-keeper",endpoint="https://rpc-b.example"}'
+        values: "1x20"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: SoroCronKeeperRpcEndpointDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: keeper-1:9464
+              job: sorocron-keeper
+              endpoint: https://rpc-a.example
+            exp_annotations:
+              description: 'The keeper has failed over to another endpoint if it has one. Check the provider.'
+              summary: 'RPC endpoint https://rpc-a.example isn''t answering keeper keeper-1:9464'
+
+  - name: SoroCronKeeperJobsQuarantined fires when jobs stay quarantined 30m
+    interval: 1m
+    input_series:
+      - series: 'sorocron_keeper_jobs_quarantined{instance="keeper-1:9464",job="sorocron-keeper"}'
+        values: "2x40"
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: SoroCronKeeperJobsQuarantined
+        exp_alerts:
+          - exp_labels:
+              severity: info
+              instance: keeper-1:9464
+              job: sorocron-keeper
+            exp_annotations:
+              description: 'These jobs fail on their own (budget, a request for the keeper''s authorization, or an unaffordable restore). The keeper''s logs name them.'
+              summary: 'Keeper keeper-1:9464 is setting aside 2 job(s)'
+
+  - name: SoroCronRegistryUpgradeAnnounced fires as soon as an upgrade is announced
+    interval: 1m
+    input_series:
+      - series: 'sorocron_keeper_upgrade_available_at_seconds{instance="keeper-1:9464",job="sorocron-keeper"}'
+        values: "0 0 1767225600x5"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: SoroCronRegistryUpgradeAnnounced
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: SoroCronRegistryUpgradeAnnounced
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: keeper-1:9464
+              job: sorocron-keeper
+            exp_annotations:
+              description: 'It can be applied from 2026-01-01 00:00:00 +0000 UTC. Unbond before then if you don''t want to run under the new code.'
+              summary: 'A registry upgrade was announced'

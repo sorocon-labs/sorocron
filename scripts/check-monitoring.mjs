@@ -24,6 +24,10 @@ const exported = new Set(sources.flatMap((f) => [...readFileSync(f, "utf8").matc
 const problems = [];
 const dashboard = JSON.parse(readFileSync("deploy/grafana/sorocron-keeper.json", "utf8"));
 const queried = new Map();
+const variables = new Set((dashboard.templating?.list ?? []).map((v) => v.name));
+for (const name of ["job", "instance"]) {
+  if (!variables.has(name)) problems.push(`dashboard has no "${name}" template variable`);
+}
 for (const panel of dashboard.panels) {
   if (panel.type === "row") continue;
   if (!panel.datasource) problems.push(`panel "${panel.title}" has no datasource`);
@@ -31,6 +35,10 @@ for (const panel of dashboard.panels) {
   if (!panel.targets?.length) problems.push(`panel "${panel.title}" has no queries`);
   for (const target of panel.targets ?? []) {
     for (const [name] of target.expr.matchAll(METRIC)) queried.set(name, `dashboard panel "${panel.title}"`);
+    // #244: every query is scoped to the selected job and keeper instance.
+    for (const variable of ["$job", "$instance"]) {
+      if (!target.expr.includes(variable)) problems.push(`panel "${panel.title}" query doesn't filter by ${variable}`);
+    }
   }
 }
 for (const [name] of readFileSync("deploy/prometheus/alerts.yml", "utf8").matchAll(METRIC)) {
