@@ -37,6 +37,7 @@ import { details, table } from "./format.js";
 import { loadJobsForList } from "./listJobs.js";
 import { OwnerWatch } from "./ownerAlerts.js";
 import { parseArgSpec, parseDaily, parseDuration, parseStatus, parseTime, parseWeekly } from "./parse.js";
+import { settleInChunks } from "./settle.js";
 import { planTopUp } from "./topup.js";
 import { describeChanges, jobUpdate, parseUpdateOptions, type UpdateOptions } from "./jobUpdate.js";
 import { jobDetailView, jobView, keeperView, registryView, toJson } from "./views.js";
@@ -456,11 +457,12 @@ keeper
   .command("settle <addresses...>")
   .description("Pay out every listed keeper whose unbonding has finished (anyone can do this)")
   .action(async (addresses: string[]) => {
-    const { hash, result } = await (await client(true)).withdrawStakes(addresses);
-    sent(
-      hash,
-      { released: addresses.map((keeper, i) => ({ keeper, amount: result[i] ?? 0n })) },
-      table(["KEEPER", "RELEASED"], addresses.map((a, i) => [a, xlm(result[i] ?? 0n)])),
+    // Duplicates dropped, then at most SETTLE_CHUNK keepers per transaction (#322).
+    const cron = await client(true);
+    const { hashes, released } = await settleInChunks(addresses, (keepers) => cron.withdrawStakes(keepers));
+    out(
+      { released, tx_hashes: hashes, tx_hash: hashes.at(-1) },
+      () => table(["KEEPER", "RELEASED"], released.map((r) => [r.keeper, xlm(r.amount)])) + hashes.map(txLine).join(""),
     );
   });
 

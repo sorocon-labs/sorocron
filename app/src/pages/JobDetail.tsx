@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { currentFee, describeSchedule, formatAmount, formatDuration, jobStatus, runsRemaining, type Job } from "@sorocron/sdk";
+import { AssignedKeeper } from "../components/AssignedKeeper";
 import { Icon } from "../components/Icon";
 import { Address, Badge, Button, Card, Empty, Facts, Meter, PageHeader, Skeleton, StatusBadge, relative } from "../components/ui";
 import { Modal } from "../components/Modal";
@@ -122,6 +123,8 @@ export function JobDetail({ id }: { id: bigint }) {
           <Button onClick={() => setDialog("withdraw-offer")}>Withdraw offer</Button>
         </div>
       )}
+
+      <AssignedKeeper job={job} now={now} />
 
       <div className="bento">
         <ScheduleCard job={job} now={now} />
