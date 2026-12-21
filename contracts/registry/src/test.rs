@@ -5,7 +5,7 @@ use crate::{
 };
 use soroban_sdk::testutils::Deployer as _;
 use soroban_sdk::{
-    contract, contractimpl, symbol_short,
+    contract, contracterror, contractimpl, symbol_short,
     testutils::{Address as _, Events as _, Ledger, MockAuth, MockAuthInvoke},
     token::{StellarAssetClient, TokenClient},
     vec,
@@ -66,6 +66,63 @@ impl MockResolver {
             .instance()
             .get(&symbol_short!("ready"))
             .unwrap_or(false)
+    }
+}
+
+#[contract]
+pub struct WrongTypeResolver;
+
+#[contractimpl]
+impl WrongTypeResolver {
+    pub fn should_run(_env: Env, _job_id: u64) -> u32 {
+        1
+    }
+}
+
+#[contract]
+pub struct PanickingResolver;
+
+#[contractimpl]
+impl PanickingResolver {
+    pub fn should_run(_env: Env, _job_id: u64) -> bool {
+        panic!("resolver panicked");
+    }
+}
+
+#[contracterror]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
+#[repr(u32)]
+pub enum MockResolverError {
+    Failed = 1,
+}
+
+#[contract]
+pub struct ErrorResolver;
+
+#[contractimpl]
+impl ErrorResolver {
+    pub fn should_run(_env: Env, _job_id: u64) -> Result<bool, MockResolverError> {
+        Err(MockResolverError::Failed)
+    }
+}
+
+#[contract]
+pub struct ZeroArgResolver;
+
+#[contractimpl]
+impl ZeroArgResolver {
+    pub fn should_run(_env: Env) -> bool {
+        true
+    }
+}
+
+#[contract]
+pub struct TwoArgResolver;
+
+#[contractimpl]
+impl TwoArgResolver {
+    pub fn should_run(_env: Env, _job_id: u64, _extra: u64) -> bool {
+        true
     }
 }
 
@@ -574,6 +631,107 @@ fn broken_resolver_blocks_instead_of_panicking() {
         s.cron.try_execute(&s.keeper, &id),
         Err(Ok(Error::ResolverRejected))
     );
+}
+
+fn assert_malformed_resolver_rejected(s: &Setup, resolver_id: Address) {
+    let mut p = params(s);
+    p.resolver = Some(resolver_id);
+    let id = s.cron.create_job(&s.owner, &p, &100);
+
+    assert!(!s.cron.is_due(&id));
+    assert_eq!(
+        s.cron.try_execute(&s.keeper, &id),
+        Err(Ok(Error::ResolverRejected))
+    );
+
+    let job = s.cron.get_job(&id).unwrap();
+    assert_eq!(job.balance, 100);
+    assert_eq!(job.runs, 0);
+    assert_eq!(job.failures, 0);
+    assert_eq!(s.target.count(), 0);
+}
+
+#[test]
+fn resolver_returning_wrong_type_is_rejected() {
+    let s = setup();
+    let resolver_id = s.env.register(WrongTypeResolver, ());
+    assert_malformed_resolver_rejected(&s, resolver_id);
+}
+
+#[test]
+fn panicking_resolver_is_rejected() {
+    let s = setup();
+    let resolver_id = s.env.register(PanickingResolver, ());
+    assert_malformed_resolver_rejected(&s, resolver_id);
+}
+
+#[test]
+fn error_returning_resolver_is_rejected() {
+    let s = setup();
+    let resolver_id = s.env.register(ErrorResolver, ());
+    assert_malformed_resolver_rejected(&s, resolver_id);
+}
+
+#[test]
+fn zero_arg_resolver_is_rejected() {
+    let s = setup();
+    let resolver_id = s.env.register(ZeroArgResolver, ());
+    assert_malformed_resolver_rejected(&s, resolver_id);
+}
+
+#[test]
+fn two_arg_resolver_is_rejected() {
+    let s = setup();
+    let resolver_id = s.env.register(TwoArgResolver, ());
+    assert_malformed_resolver_rejected(&s, resolver_id);
+}
+
+#[test]
+fn execute_batch_skips_malformed_resolvers_and_runs_other_jobs() {
+    let s = setup();
+    let first_good = s.cron.create_job(&s.owner, &params(&s), &100);
+
+    let bad_resolvers = [
+        s.env.register(WrongTypeResolver, ()),
+        s.env.register(PanickingResolver, ()),
+        s.env.register(ErrorResolver, ()),
+        s.env.register(ZeroArgResolver, ()),
+        s.env.register(TwoArgResolver, ()),
+    ];
+    let bad_jobs = bad_resolvers.map(|resolver_id| {
+        let mut p = params(&s);
+        p.resolver = Some(resolver_id);
+        s.cron.create_job(&s.owner, &p, &100)
+    });
+
+    let second_good = s.cron.create_job(&s.owner, &params(&s), &100);
+    let keeper_before = s.token.balance(&s.keeper);
+
+    let mut batch = vec![&s.env, first_good];
+    for &bad in &bad_jobs {
+        batch.push_back(bad);
+    }
+    batch.push_back(second_good);
+
+    let ran = s.cron.execute_batch(&s.keeper, &batch);
+    assert_eq!(
+        ran,
+        vec![&s.env, true, false, false, false, false, false, true]
+    );
+    assert_eq!(s.target.count(), 2);
+    assert_eq!(s.token.balance(&s.keeper), keeper_before + 2 * FEE);
+
+    for &good in &[first_good, second_good] {
+        let job = s.cron.get_job(&good).unwrap();
+        assert_eq!(job.balance, 100 - FEE);
+        assert_eq!(job.runs, 1);
+    }
+    for &bad in &bad_jobs {
+        let job = s.cron.get_job(&bad).unwrap();
+        assert_eq!(job.balance, 100);
+        assert_eq!(job.runs, 0);
+        assert_eq!(job.failures, 0);
+    }
 }
 
 // ---------------------------------------------------------------------------
