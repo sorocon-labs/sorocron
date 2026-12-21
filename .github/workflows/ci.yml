@@ -313,6 +313,20 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: docker build -f keeper-bot/Dockerfile -t sorocron-keeper .
+      - name: Rust keeper image (issue #239)
+        run: docker build -f keeper-rs/Dockerfile -t sorocron-keeper-rs .
+      - name: Rust keeper image runs as a non-root user
+        run: |
+          user=$(docker image inspect sorocron-keeper-rs --format '{{.Config.User}}')
+          echo "image user: $user"
+          case "$user" in ""|root|0|0:*|root:*) echo "::error::keeper-rs image runs as root"; exit 1;; esac
+          # The binary starts and validates its configuration: a malformed key
+          # must be refused before any network call.
+          if docker run --rm -e STELLAR_SECRET_KEY=not-a-key sorocron-keeper-rs > out.txt 2>&1; then
+            echo "::error::expected the keeper to refuse a malformed STELLAR_SECRET_KEY"; exit 1
+          fi
+          cat out.txt
+          grep -q "STELLAR_SECRET_KEY must be a secret key" out.txt
 
   monitoring:
     name: Keeper alert rules and dashboard
@@ -367,3 +381,13 @@ jobs:
               exit 1
             }
           done
+      - name: Kubernetes manifest matches the chart defaults (issue #238)
+        run: bash scripts/check-k8s-parity.sh
+
+  systemd-units:
+    name: systemd units verify
+    # Issue #240: every unit in deploy/systemd passes `systemd-analyze verify`.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash scripts/verify-systemd-units.sh

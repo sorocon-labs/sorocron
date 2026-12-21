@@ -89,6 +89,10 @@ sudo systemctl enable --now sorocron-keeper
 journalctl -u sorocron-keeper -f
 ```
 
+The unit restarts the keeper after a crash or a non-zero exit (`Restart=on-failure`), but not after a clean `systemctl stop`. It stops retrying after 5 failures in 10 minutes, which usually means bad configuration or an unfunded account; check `journalctl`. CI runs `systemd-analyze verify` on every unit in `deploy/systemd/` (`scripts/verify-systemd-units.sh`).
+
+For the Rust keeper, use [`deploy/systemd/sorocron-keeper-rs.service`](../../deploy/systemd/sorocron-keeper-rs.service) with the same `keeper.env`. Its header has the build and install steps. Enable only one of the two units per key.
+
 ## Option 3: Kubernetes
 
 Plain manifests are in [`deploy/kubernetes/keeper.yaml`](../../deploy/kubernetes/keeper.yaml),
@@ -115,6 +119,19 @@ capabilities, mount the root filesystem read-only, and use `/healthz` as
 liveness and readiness probes. Images are published to
 `ghcr.io/sorocon-labs/sorocron-keeper` by the release workflow; you can also
 build your own with `docker build -f keeper-bot/Dockerfile .`.
+
+[`deploy/kubernetes/keeper.yaml`](../../deploy/kubernetes/keeper.yaml) sets the same variables with the same defaults as the chart. CI fails if they drift apart (`scripts/check-k8s-parity.sh`). Each variable is described in [configuration](../configuration.md).
+
+### The Rust keeper image
+
+[`keeper-rs/Dockerfile`](../../keeper-rs/Dockerfile) builds the Rust keeper into a distroless image that runs as the `nonroot` user (uid 65532). It takes the same environment variables and serves `/metrics` and `/healthz` on 9464, so it works in Docker Compose, the Kubernetes manifest and the Helm chart. Point `image:` or `--set image.repository=...` at it:
+
+```bash
+docker build -f keeper-rs/Dockerfile -t sorocron-keeper-rs .
+docker run --env-file keeper-bot/.env -p 9464:9464 sorocron-keeper-rs
+```
+
+It has no shell, so there is no Docker `HEALTHCHECK`; the Kubernetes and Helm probes check `/healthz` over HTTP instead. The `runAsUser: 1000` in `keeper.yaml` also works with it, because the binary needs no home directory or writable paths.
 
 ## Monitoring
 
