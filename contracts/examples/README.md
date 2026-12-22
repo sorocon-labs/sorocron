@@ -27,6 +27,7 @@ Adding a new example? Follow the
 | [`subscription`](subscription/README.md) | `charge(subscriber)` each period | Recurring payments pulled from a SEP-41 allowance, at most once per period |
 | [`payroll`](payroll/README.md) | `pay()` monthly | One run pays a whole recipient list, at most once per period |
 | [`limit-order`](limit-order/README.md) | `fill()` | A limit order that fills once the market reaches the limit ([tutorial](../../docs/tutorials/limit-order.md)) |
+| [`liquidation-position`](liquidation-position/README.md) | `liquidate()` | A lending position liquidated once its health factor drops below 1 ([tutorial](../../docs/tutorials/liquidation.md)) |
 | [`timelock`](timelock/README.md) | `execute_ready()` hourly | A DAO timelock whose passed proposals execute themselves |
 | [`self-extending`](self-extending/README.md) | `extend_ttl()` daily | Keeping persistent storage from being archived |
 
@@ -46,7 +47,7 @@ contract's instance and code alive.
 | [`nft-floor-trigger`](nft-floor-trigger/README.md) | An NFT collection's floor drops below a bid |
 | [`timelock-resolver`](timelock-resolver/README.md) | A governance proposal is inside its execution window |
 
-`dca`, `subscription`, `limit-order` and `timelock` are also their own
+`dca`, `subscription`, `limit-order`, `liquidation-position` and `timelock` are also their own
 resolvers, so keepers never pay for a run that would do nothing.
 
 ### Example: run a job when XLM drops below $0.10
