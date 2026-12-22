@@ -4,7 +4,9 @@
 extern crate std;
 
 use crate::test::*;
-use crate::{events, Error, Schedule, MAX_BPS, MAX_GRACE_PERIOD, MAX_JOB_KEEPERS, VERSION};
+use crate::{
+    events, Error, Schedule, MAX_BATCH, MAX_BPS, MAX_GRACE_PERIOD, MAX_JOB_KEEPERS, VERSION,
+};
 use soroban_sdk::{
     contract, contractimpl, symbol_short,
     testutils::{Address as _, Events as _, Ledger, MockAuth, MockAuthInvoke},
@@ -787,6 +789,93 @@ fn without_epochs_each_keeper_has_its_own_timer() {
     let s = setup();
     let released_at = s.cron.begin_unbonding(&s.keeper);
     assert_eq!(released_at, START + UNBONDING);
+}
+
+#[test]
+fn withdraw_stakes_rejects_empty_list() {
+    let s = setup();
+    assert_eq!(
+        s.cron.try_withdraw_stakes(&Vec::new(&s.env)),
+        Err(Ok(Error::InvalidBatchSize))
+    );
+}
+
+#[test]
+fn withdraw_stakes_enforces_max_batch() {
+    let s = setup();
+    let mut keepers = Vec::new(&s.env);
+    for _ in 0..MAX_BATCH {
+        let k = new_keeper(&s);
+        s.cron.begin_unbonding(&k);
+        keepers.push_back(k);
+    }
+    advance(&s.env, UNBONDING);
+
+    let mut too_many = keepers.clone();
+    too_many.push_back(Address::generate(&s.env));
+    assert_eq!(too_many.len(), MAX_BATCH + 1);
+    assert_eq!(
+        s.cron.try_withdraw_stakes(&too_many),
+        Err(Ok(Error::InvalidBatchSize))
+    );
+
+    let registry_before = s.token.balance(&s.cron.address);
+    let released = s.cron.withdraw_stakes(&keepers);
+    assert_eq!(released.len(), MAX_BATCH);
+    for amount in released.iter() {
+        assert_eq!(amount, MIN_STAKE);
+    }
+    assert_eq!(
+        s.token.balance(&s.cron.address),
+        registry_before - MIN_STAKE * i128::from(MAX_BATCH)
+    );
+    for k in keepers.iter() {
+        assert_eq!(s.cron.get_keeper(&k), None);
+    }
+}
+
+#[test]
+fn withdraw_stakes_pays_a_repeated_keeper_once() {
+    let s = setup();
+    let a = new_keeper(&s);
+    s.cron.begin_unbonding(&a);
+    advance(&s.env, UNBONDING);
+
+    let a_before = s.token.balance(&a);
+    let registry_before = s.token.balance(&s.cron.address);
+
+    let released = s.cron.withdraw_stakes(&vec![&s.env, a.clone(), a.clone()]);
+    assert_eq!(released, vec![&s.env, MIN_STAKE, 0]);
+    assert_eq!(s.token.balance(&a), a_before + MIN_STAKE);
+    assert_eq!(
+        s.token.balance(&s.cron.address),
+        registry_before - MIN_STAKE
+    );
+    assert_eq!(s.cron.get_keeper(&a), None);
+}
+
+#[test]
+fn withdraw_stakes_skips_unregistered_and_still_unbonding_keepers() {
+    let s = setup();
+    let stranger = Address::generate(&s.env);
+    let unbonding = new_keeper(&s);
+    let release_at = s.cron.begin_unbonding(&unbonding);
+    at(&s, release_at - 1);
+
+    let stranger_before = s.token.balance(&stranger);
+    let unbonding_before = s.token.balance(&unbonding);
+    let registry_before = s.token.balance(&s.cron.address);
+    let record_before = s.cron.get_keeper(&unbonding).unwrap();
+
+    let released = s
+        .cron
+        .withdraw_stakes(&vec![&s.env, stranger.clone(), unbonding.clone()]);
+    assert_eq!(released, vec![&s.env, 0, 0]);
+    assert_eq!(s.token.balance(&stranger), stranger_before);
+    assert_eq!(s.token.balance(&unbonding), unbonding_before);
+    assert_eq!(s.token.balance(&s.cron.address), registry_before);
+    assert_eq!(s.cron.get_keeper(&stranger), None);
+    assert_eq!(s.cron.get_keeper(&unbonding), Some(record_before));
 }
 
 // ---------------------------------------------------------------------------
