@@ -8,9 +8,11 @@ import { useRegistry } from "./registry";
  * polls only load the connected account's jobs.
  */
 export function useAllJobs(): { jobs: Job[]; loading: boolean } {
-  const { jobs, loading, allJobsLoaded, watchAllJobs } = useRegistry();
+  const { cron, jobs, loading, allJobsLoaded, watchAllJobs } = useRegistry();
   useEffect(() => watchAllJobs?.(), [watchAllJobs]);
-  return { jobs, loading: loading || allJobsLoaded === false };
+  // Without a registry (e.g. a local network with no deployment) the list
+  // never arrives, so there is nothing to wait for.
+  return { jobs, loading: loading || (cron !== undefined && allJobsLoaded === false) };
 }
 
 /**
