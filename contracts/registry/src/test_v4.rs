@@ -867,7 +867,9 @@ fn withdraw_stakes_skips_unregistered_and_still_unbonding_keepers() {
     let registry_before = s.token.balance(&s.cron.address);
     let record_before = s.cron.get_keeper(&unbonding).unwrap();
 
-    let released = s.cron.withdraw_stakes(&vec![&s.env, stranger.clone(), unbonding.clone()]);
+    let released = s
+        .cron
+        .withdraw_stakes(&vec![&s.env, stranger.clone(), unbonding.clone()]);
     assert_eq!(released, vec![&s.env, 0, 0]);
     assert_eq!(s.token.balance(&stranger), stranger_before);
     assert_eq!(s.token.balance(&unbonding), unbonding_before);
