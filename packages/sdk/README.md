@@ -149,6 +149,17 @@ await cron.createJob(
 );
 ```
 
+To protect several contracts in one daily run, use `ttlGuardianManyArgs`. It encodes the address vector expected by `extend_many` and rejects empty lists, more than 20 addresses, duplicate addresses, or a threshold above the target:
+
+```ts
+import { ttlGuardianManyArgs } from "@sorocron/sdk";
+
+await cron.createJob(
+  { target: TESTNET.contracts.ttlGuardian, function: "extend_many", args: ttlGuardianManyArgs([contractA, contractB]), interval: 86_400n, start_at: 0n, fee_per_run: parseAmount("0.1"), max_runs: 0, end_at: 0n },
+  parseAmount("10"),
+);
+```
+
 ## Manage jobs and keepers
 
 | Method | Contract function |
