@@ -145,8 +145,9 @@ Two files in `deploy/` save building these by hand:
 - [`deploy/grafana/sorocron-keeper.json`](../../deploy/grafana/sorocron-keeper.json):
   import it in Grafana (Dashboards, New, Import) and pick your Prometheus
   data source. It shows runs by outcome, XLM earned, account balances, the
-  fee bid against its maximum, tick health, RPC endpoints, restores, jobs set
-  aside and any announced upgrade, for one keeper or all of them.
+  fee bid against its maximum, stake against the registry minimum, tick
+  health, RPC endpoints, restores, jobs set aside and any announced upgrade,
+  for one keeper or all of them.
 - [`deploy/prometheus/alerts.yml`](../../deploy/prometheus/alerts.yml): add
   it to `rule_files` in `prometheus.yml`. CI checks it with
   `promtool check rules`.

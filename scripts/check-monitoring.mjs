@@ -3,8 +3,9 @@
  * Checks the Grafana dashboard and Prometheus alert rules in deploy/ against
  * the keepers (#135): the dashboard must be valid JSON with a datasource and
  * position on every panel, and every `sorocron_keeper_*` metric either file
- * queries must be one a keeper actually exports. `promtool check rules`
- * covers the rule syntax separately.
+ * queries must be one a keeper actually exports. Both keepers must export
+ * the stake gauges from #323. `promtool check rules` covers the rule syntax
+ * separately.
  *
  *   node scripts/check-monitoring.mjs
  */
@@ -20,8 +21,26 @@ const sources = [
   ...readdirSync("keeper-rs/src").filter((f) => f.endsWith(".rs")).map((f) => join("keeper-rs/src", f)),
 ];
 const exported = new Set(sources.flatMap((f) => [...readFileSync(f, "utf8").matchAll(/"(sorocron_keeper_[a-z_]+)"/g)].map((m) => m[1])));
+const exportedIn = (prefix) =>
+  new Set(
+    sources
+      .filter((f) => f.startsWith(prefix))
+      .flatMap((f) => [...readFileSync(f, "utf8").matchAll(/"(sorocron_keeper_[a-z_]+)"/g)].map((m) => m[1])),
+  );
+const exportedByTs = exportedIn("keeper-bot/");
+const exportedByRs = exportedIn("keeper-rs/");
+// #323: both keepers export stake, the registry minimum and unbonding time.
+const STAKE_METRICS = [
+  "sorocron_keeper_stake_stroops",
+  "sorocron_keeper_min_stake_stroops",
+  "sorocron_keeper_unbonding_at_seconds",
+];
 
 const problems = [];
+for (const name of STAKE_METRICS) {
+  if (!exportedByTs.has(name)) problems.push(`keeper-bot does not export ${name}`);
+  if (!exportedByRs.has(name)) problems.push(`keeper-rs does not export ${name}`);
+}
 const dashboard = JSON.parse(readFileSync("deploy/grafana/sorocron-keeper.json", "utf8"));
 const queried = new Map();
 const variables = new Set((dashboard.templating?.list ?? []).map((v) => v.name));

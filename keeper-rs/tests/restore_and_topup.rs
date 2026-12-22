@@ -289,12 +289,13 @@ fn leaves_stake_alone_at_or_above_the_target_and_in_a_dry_run() {
         );
         let requests = rpc.finish();
         assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));
-        assert_eq!(simulations_of(&requests, "get_keeper").len(), 1);
+        // Top-up and the stake gauges each read `get_keeper`.
+        assert_eq!(simulations_of(&requests, "get_keeper").len(), 2);
         assert!(simulations_of(&requests, "stake").is_empty());
         assert!(sent(&requests).is_empty(), "{requests:?}");
     }
 
-    // A dry run doesn't even look.
+    // A dry run doesn't top up, but still reads the keeper for the gauges.
     let rpc = staked_keeper_rpc(0);
     let output = run_keeper(
         &rpc.url,
@@ -303,6 +304,7 @@ fn leaves_stake_alone_at_or_above_the_target_and_in_a_dry_run() {
     );
     let requests = rpc.finish();
     assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));
-    assert!(simulations_of(&requests, "get_keeper").is_empty());
+    assert_eq!(simulations_of(&requests, "get_keeper").len(), 1);
+    assert!(simulations_of(&requests, "stake").is_empty());
     assert!(sent(&requests).is_empty(), "{requests:?}");
 }

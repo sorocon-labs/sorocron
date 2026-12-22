@@ -135,7 +135,9 @@ TypeScript keeper's names (`sorocron_keeper_ticks_total`,
 `sorocron_keeper_jobs_total{outcome}`, `sorocron_keeper_batches_total`, ...),
 so the same dashboards and alerts work for both, and `/healthz` answers 200
 while ticks succeed and 503 once the last success is older than three poll
-intervals (at least a minute).
+intervals (at least a minute). Each tick it also exports
+`sorocron_keeper_stake_stroops`, `sorocron_keeper_min_stake_stroops` and
+`sorocron_keeper_unbonding_at_seconds` (0 when the keeper is not unbonding).
 
 Ctrl+C, and on Linux and macOS SIGTERM (what `docker stop`, systemd and
 Kubernetes send), stops the keeper with `shutting down` in the log and exit

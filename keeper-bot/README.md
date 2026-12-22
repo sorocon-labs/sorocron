@@ -118,6 +118,9 @@ poll intervals.
 | `sorocron_keeper_batches_total` | counter | `execute_batch` transactions sent |
 | `sorocron_keeper_fees_earned_stroops_total` | counter | Fees earned (native XLM jobs) |
 | `sorocron_keeper_balance_stroops{account}` | gauge | XLM balance of the keeper and each channel |
+| `sorocron_keeper_stake_stroops` | gauge | The keeper's stake |
+| `sorocron_keeper_min_stake_stroops` | gauge | The registry's minimum stake |
+| `sorocron_keeper_unbonding_at_seconds` | gauge | When unbonding finishes; 0 when the keeper is not unbonding |
 | `sorocron_keeper_inclusion_fee_stroops` | gauge | Current inclusion fee bid |
 | `sorocron_keeper_max_inclusion_fee_stroops` | gauge | `MAX_INCLUSION_FEE`, the highest bid it will make |
 | `sorocron_keeper_rpc_calls_last_sync` | gauge | RPC calls the last index sync made |
@@ -144,6 +147,10 @@ rate(sorocron_keeper_fees_earned_stroops_total[1h]) * 3600 / 1e7
 
 # Lowest account balance in XLM (alert below 5)
 min(sorocron_keeper_balance_stroops) / 1e7
+
+# Stake against the registry minimum, in XLM
+sorocron_keeper_stake_stroops / 1e7
+sorocron_keeper_min_stake_stroops / 1e7
 
 # Seconds since the last successful tick (alert above 60)
 time() - sorocron_keeper_last_tick_timestamp_seconds

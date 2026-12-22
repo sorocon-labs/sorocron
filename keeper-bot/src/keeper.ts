@@ -44,6 +44,7 @@ import { withRetry } from "./retry.js";
 import { Quarantine } from "./quarantine.js";
 import { planTopUp } from "./topup.js";
 import { tick, tickSummaryLine, type BatchClient, type TickSummary } from "./tick.js";
+import { recordStakeMetrics, stakeGauges } from "./stakeMetrics.js";
 import { UpgradeWatch } from "./upgrades.js";
 import { keeperExitCode } from "./exitCode.js";
 
@@ -178,6 +179,7 @@ async function main() {
       }
       await checkAccounts(server, keeper, channelKeys, metrics, alerts);
       await topUpStake(cron, keeper);
+      await recordStake(cron, keeper, metrics);
       await checkStake(cron, keeper, config.min_stake, alerts);
       if (watchUpgrades) {
         try {
@@ -348,6 +350,20 @@ async function topUpStake(cron: SoroCron, keeper: string) {
   } catch (err) {
     // Don't stop executing: checkStake still alerts if the keeper is short.
     logger.warn(`stake top-up failed: ${err instanceof Error ? err.message : err}`);
+  }
+}
+
+/**
+ * Exports stake, the registry minimum and unbonding time. A keeper below
+ * `min_stake` or unbonding can't execute, but ticks still succeed, so these
+ * gauges are what the dashboard and alerts watch.
+ */
+async function recordStake(cron: SoroCron, keeper: string, metrics: Metrics) {
+  try {
+    const [info, cfg] = await Promise.all([cron.getKeeper(keeper), cron.config()]);
+    recordStakeMetrics(metrics, stakeGauges(info, cfg.min_stake));
+  } catch (err) {
+    logger.warn(`could not read the keeper's stake: ${err instanceof Error ? err.message : err}`);
   }
 }
 
