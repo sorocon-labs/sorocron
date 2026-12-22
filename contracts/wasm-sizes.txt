@@ -7,7 +7,7 @@ example_limit_order 6438
 example_liquidation_position 11157
 example_nft_floor_trigger 4221
 example_oracle_trigger 4691
-example_payroll 3997
+example_payroll 4679
 example_price_resolver 5674
 example_rebalance_resolver 4949
 example_self_extending 2067

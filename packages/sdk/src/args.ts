@@ -50,6 +50,11 @@ export function parseArg(type: ArgType, raw: string): xdr.ScVal {
 
 /** Ledgers per day at Stellar's ~5 second close time, for TTL Guardian args. */
 export const LEDGERS_PER_DAY = 17_280;
+const MAX_TTL_GUARDIAN_MANY = 20;
+
+function daysToLedgers(days: number): number {
+  return days * LEDGERS_PER_DAY;
+}
 
 /**
  * Arguments for a TTL Guardian `extend` job: keep `contract` alive by
@@ -58,7 +63,35 @@ export const LEDGERS_PER_DAY = 17_280;
 export function ttlGuardianArgs(contract: string, thresholdDays = 60, extendToDays = 90): xdr.ScVal[] {
   return [
     arg.address(contract),
-    arg.u32(thresholdDays * LEDGERS_PER_DAY),
-    arg.u32(extendToDays * LEDGERS_PER_DAY),
+    arg.u32(daysToLedgers(thresholdDays)),
+    arg.u32(daysToLedgers(extendToDays)),
+  ];
+}
+
+/**
+ * Arguments for a TTL Guardian `extend_many` job. Requires 1 to 20 unique
+ * addresses and a threshold no greater than the capped target, in days.
+ */
+export function ttlGuardianManyArgs(
+  contracts: string[],
+  thresholdDays = 60,
+  extendToDays = 90,
+): xdr.ScVal[] {
+  if (contracts.length === 0 || contracts.length > MAX_TTL_GUARDIAN_MANY) {
+    throw new Error(`contracts must contain 1 to ${MAX_TTL_GUARDIAN_MANY} addresses`);
+  }
+  if (thresholdDays > extendToDays) {
+    throw new Error("thresholdDays must not exceed extendToDays");
+  }
+
+  const addresses = contracts.map((contract) => Address.fromString(contract));
+  if (new Set(addresses.map((address) => address.toString())).size !== addresses.length) {
+    throw new Error("contracts must contain unique addresses");
+  }
+
+  return [
+    xdr.ScVal.scvVec(addresses.map((address) => address.toScVal())),
+    arg.u32(daysToLedgers(thresholdDays)),
+    arg.u32(daysToLedgers(extendToDays)),
   ];
 }

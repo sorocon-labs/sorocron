@@ -77,7 +77,7 @@ impl AutoCompound {
 mod test {
     use super::{AutoCompound, AutoCompoundClient, REWARD_PER_HARVEST};
     use soroban_sdk::{vec, Env};
-    use sorocron_testkit::Harness;
+    use sorocron_testkit::{Harness, JobParamsExt};
 
     #[test]
     fn vault_logic_direct() {
@@ -104,8 +104,9 @@ mod test {
 
         // Leader: harvest every 60s. Follower: compound, bound via `after`.
         let harvest = h.schedule(&vault_id, "harvest", vec![&h.env], 60);
-        let mut p = h.params(&vault_id, "compound", vec![&h.env], 60);
-        p.after = Some(harvest);
+        let p = h
+            .params(&vault_id, "compound", vec![&h.env], 60)
+            .after(harvest);
         let compound = h.create(&p);
 
         // Before any harvest, compound is blocked by its leader.

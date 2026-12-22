@@ -4,7 +4,13 @@ All notable changes to SoroCron are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+- **SDK helper for TTL Guardian `extend_many`.** `ttlGuardianManyArgs` encodes a unique list of 1–20 contract addresses plus the threshold and target in ledgers. ([#329](https://github.com/sorocon-labs/sorocron/issues/329))
+- **Payroll emits pay run and recipient list events.** `PayrollPaid` reports the recipient count and total paid, and `RecipientsSet` reports the replacement list count. ([#310](https://github.com/sorocon-labs/sorocron/issues/310))
+- **Testkit job builders cover calendars and job links.** `JobParamsExt` provides fluent daily, weekly, resolver, follower and keeper settings, and `Harness::advance_to` advances to the next weekly UTC slot. Example tests use the helpers instead of patching `JobParams` fields. ([#307](https://github.com/sorocon-labs/sorocron/issues/307))
+
 ### Fixed
+- **TTL Guardian keeps itself alive.** Each `extend` or `extend_many` call now extends the guardian's own instance and code using the requested threshold and capped target, so scheduled guardian jobs continue working past the guardian's original TTL. ([#306](https://github.com/sorocon-labs/sorocron/issues/306))
 - **The keeper leaderboard counts the newest runs on a busy registry.** `recentExecutions` read one page of every registry event and kept the `job_executed` ones on the client, so funding, staking and other events used up the page and later pages were never read: from `startLedger: 1` the leaderboard showed the oldest runs and missed the newest. It now filters by topic on the RPC server and follows the cursor to the latest ledger. Its options change: `limit` is now the most runs to keep (the newest, with `truncated` set on the result when older ones were dropped) and `pageSize` the events per request; `cursor`, `topics` and `names` are gone. `useLeaderboard` returns `truncated`, and the Keeper page says "Newest 10,000 runs" instead of "Last 7 days" when it is set. ([#330](https://github.com/sorocon-labs/sorocron/issues/330))
 - **`parseAmount` accepts `.5`.** A fraction with no whole part parses (`.5`, `0.5` and `0.50` are the same), so typing `.5` in the dashboard's fee and amount fields no longer shows an error. `.`, empty input, signs and exponents are still refused. ([#326](https://github.com/sorocon-labs/sorocron/issues/326))
 - **`vesting` implements `should_run(job_id)` for watched jobs.** `watch(job_id, beneficiary)` (admin-only) binds a scheduled job to its beneficiary and `should_run(job_id)` delegates to `should_run_for(beneficiary)` (or returns `false` for unknown jobs), fixing the README's self-resolved vesting schedule. ([#315](https://github.com/sorocon-labs/sorocron/issues/315))

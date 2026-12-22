@@ -12,6 +12,16 @@
 //! h.run(job);
 //! ```
 //!
+//! Custom schedules and links can be built fluently:
+//!
+//! ```ignore
+//! use sorocron_testkit::JobParamsExt;
+//! let params = h.params(&target, "run", vec![&h.env], 0)
+//!     .weekly(0, 9, 30)
+//!     .with_resolver(&resolver)
+//!     .keepers(vec![&h.env, keeper]);
+//! ```
+//!
 //! The harness mocks all auths for setup convenience; tests that need to
 //! prove a contract authorizes something itself should clear mocks with
 //! `env.set_auths(&[])` around that call.
@@ -26,6 +36,59 @@ use soroban_sdk::{
 };
 use sorocron_executor::Executor;
 pub use sorocron_registry::{Job, JobParams, Schedule, SoroCron, SoroCronClient};
+
+/// Chainable helpers for configuring [`JobParams`] without assigning fields
+/// individually. Import this trait to use the methods on `Harness::params`.
+pub trait JobParamsExt {
+    /// Schedules the job every day at `hour:minute` UTC. Clears `start_at` so
+    /// the registry chooses the next matching slot from the current ledger.
+    fn daily(self, hour: u32, minute: u32) -> Self;
+
+    /// Schedules the job every week at `weekday` and `hour:minute` UTC;
+    /// Monday is `0` and Sunday is `6`. Clears `start_at` so the registry
+    /// chooses the next matching slot from the current ledger.
+    fn weekly(self, weekday: u32, hour: u32, minute: u32) -> Self;
+
+    /// Sets the contract that decides whether the job may run.
+    fn with_resolver(self, resolver: &Address) -> Self;
+
+    /// Sets the job this job follows.
+    fn after(self, job_id: u64) -> Self;
+
+    /// Restricts the job to the given keeper addresses.
+    fn keepers(self, keepers: Vec<Address>) -> Self;
+}
+
+impl JobParamsExt for JobParams {
+    fn daily(mut self, hour: u32, minute: u32) -> Self {
+        self.schedule = Schedule::Daily(hour, minute);
+        self.interval = 0;
+        self.start_at = 0;
+        self
+    }
+
+    fn weekly(mut self, weekday: u32, hour: u32, minute: u32) -> Self {
+        self.schedule = Schedule::Weekly(weekday, hour, minute);
+        self.interval = 0;
+        self.start_at = 0;
+        self
+    }
+
+    fn with_resolver(mut self, resolver: &Address) -> Self {
+        self.resolver = Some(resolver.clone());
+        self
+    }
+
+    fn after(mut self, job_id: u64) -> Self {
+        self.after = Some(job_id);
+        self
+    }
+
+    fn keepers(mut self, keepers: Vec<Address>) -> Self {
+        self.keepers = Some(keepers);
+        self
+    }
+}
 
 pub const START: u64 = 1_700_000_000;
 pub const FEE: i128 = 1_000;
@@ -85,7 +148,8 @@ impl Harness {
     }
 
     /// Job parameters for `target.function(args)` every `interval` seconds,
-    /// starting now, with the harness fee. Adjust fields before scheduling.
+    /// starting now, with the harness fee. Import [`JobParamsExt`] to chain
+    /// calendar schedule, resolver, follower and keeper settings.
     pub fn params(
         &self,
         target: &Address,
@@ -156,6 +220,28 @@ impl Harness {
     pub fn advance(&self, seconds: u64) {
         let now = self.env.ledger().timestamp();
         self.env.ledger().set_timestamp(now + seconds);
+    }
+
+    /// Moves the ledger to the next weekly UTC slot. Weekdays use Monday `0`
+    /// through Sunday `6`; if today's slot has already passed, advances a
+    /// full week. Panics when the supplied weekday or time is out of range.
+    pub fn advance_to(&self, weekday: u32, hour: u32, minute: u32) {
+        assert!(weekday < 7, "weekday must be Monday=0 through Sunday=6");
+        assert!(hour < 24, "hour must be less than 24");
+        assert!(minute < 60, "minute must be less than 60");
+
+        const DAY: u64 = 86_400;
+        const WEEK: u64 = 7 * DAY;
+        let now = self.env.ledger().timestamp();
+        // 1970-01-01 was Thursday (Monday-indexed weekday 3).
+        let current_weekday = ((now / DAY + 3) % 7) as u32;
+        let days = (weekday + 7 - current_weekday) % 7;
+        let today = now - now % DAY;
+        let mut next = today + days as u64 * DAY + hour as u64 * 3_600 + minute as u64 * 60;
+        if next <= now {
+            next += WEEK;
+        }
+        self.env.ledger().set_timestamp(next);
     }
 
     /// A new address funded with the fee token.

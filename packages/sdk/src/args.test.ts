@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { Address, scValToNative, StrKey, xdr } from "@stellar/stellar-sdk";
-import { arg, LEDGERS_PER_DAY, parseArg, ttlGuardianArgs, type ArgType } from "./args.js";
+import {
+  arg,
+  LEDGERS_PER_DAY,
+  parseArg,
+  ttlGuardianArgs,
+  ttlGuardianManyArgs,
+  type ArgType,
+} from "./args.js";
 
 const CONTRACT = "CBYUUVNSCHQ7Q4X5XCPOP76UBDEXA6LO54F27LLXAZH5VMNXIN73MB7W";
 const ACCOUNT = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 7));
@@ -101,5 +108,42 @@ describe("ttlGuardianArgs", () => {
 
   it("rejects a contract that is not an address", () => {
     expect(() => ttlGuardianArgs("nope")).toThrow();
+  });
+});
+
+describe("ttlGuardianManyArgs", () => {
+  it("encodes a vector of addresses and defaults to 60/90 days", () => {
+    const args = ttlGuardianManyArgs([CONTRACT, ACCOUNT]);
+    expect(args.map(kind)).toEqual(["scvVec", "scvU32", "scvU32"]);
+    expect(scValToNative(args[0])).toEqual([CONTRACT, ACCOUNT]);
+    expect(scValToNative(args[1])).toBe(60 * LEDGERS_PER_DAY);
+    expect(scValToNative(args[2])).toBe(90 * LEDGERS_PER_DAY);
+  });
+
+  it("takes custom thresholds in days", () => {
+    const args = ttlGuardianManyArgs([CONTRACT], 7, 30);
+    expect(scValToNative(args[1])).toBe(7 * LEDGERS_PER_DAY);
+    expect(scValToNative(args[2])).toBe(30 * LEDGERS_PER_DAY);
+  });
+
+  it("rejects empty and oversized contract lists", () => {
+    expect(() => ttlGuardianManyArgs([])).toThrow("1 to 20 addresses");
+    expect(() => ttlGuardianManyArgs(Array.from({ length: 21 }, () => CONTRACT))).toThrow(
+      "1 to 20 addresses",
+    );
+  });
+
+  it("rejects duplicate addresses", () => {
+    expect(() => ttlGuardianManyArgs([CONTRACT, CONTRACT])).toThrow("unique addresses");
+  });
+
+  it("rejects a threshold greater than the target", () => {
+    expect(() => ttlGuardianManyArgs([CONTRACT], 91, 90)).toThrow(
+      "thresholdDays must not exceed extendToDays",
+    );
+  });
+
+  it("rejects invalid addresses", () => {
+    expect(() => ttlGuardianManyArgs(["nope"])).toThrow();
   });
 });

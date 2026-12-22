@@ -23,7 +23,14 @@ export {
   type ErrorCode,
   type ErrorName,
 } from "./errors.js";
-export { arg, parseArg, ttlGuardianArgs, LEDGERS_PER_DAY, type ArgType } from "./args.js";
+export {
+  arg,
+  parseArg,
+  ttlGuardianArgs,
+  ttlGuardianManyArgs,
+  LEDGERS_PER_DAY,
+  type ArgType,
+} from "./args.js";
 export { UnexpectedAuthError, checkKeeperAuth, isUnexpectedAuth } from "./auth.js";
 export {
   jobStatus,
