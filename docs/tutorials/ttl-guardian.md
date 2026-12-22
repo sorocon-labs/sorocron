@@ -2,7 +2,7 @@
 
 On Stellar, contract entries have a TTL measured in ledgers. When it runs out, the contract is **archived**: it stops answering until someone restores it, and the transaction that touches it next pays the restore fee. Extending TTL is permissionless — there's nothing to steal — but somebody has to remember to do it.
 
-The **TTL Guardian** is an ordinary SoroCron job that does the remembering. You schedule `extend` on the guardian once a day, and keepers top up your contract's TTL whenever it drops below a threshold you choose. The guardian contract is [`contracts/ttl-guardian`](../../contracts/ttl-guardian).
+The **TTL Guardian** is an ordinary SoroCron job that does the remembering. You schedule `extend` on the guardian once a day, and keepers top up your contract's TTL whenever it drops below a threshold you choose. Every `extend` and `extend_many` call also extends the guardian's own instance and code using the same threshold and capped target, so the daily job keeps its guardian alive too. The guardian contract is [`contracts/ttl-guardian`](../../contracts/ttl-guardian).
 
 What you'll set up:
 
@@ -28,7 +28,7 @@ sequenceDiagram
 - **Permissionless.** `extend` is not restricted. A keeper can't take anything by calling it; the only thing at stake is the job's deposit (paid in the fee token), and the job owner pays that.
 - **Idempotent.** If your contract's TTL is already above threshold, `extend` does nothing and returns the (capped) `extend_to`. A duplicate run wastes a fee, never data.
 - **Capped.** `extend_to` is capped at the network's maximum TTL, so a typo in the schedule can't overshoot.
-- **Instance and code only.** The guardian extends your contract's instance and code TTL. Persistent and temporary storage entries are out of scope; if you need those kept alive, expose a permissionless `extend_ttl` on your own contract and schedule that — `contracts/examples/self-extending` shows the pattern.
+- **Instance and code only.** The guardian extends its own instance and code TTL, along with your contract's instance and code TTL. Persistent and temporary storage entries are out of scope; if you need those kept alive, expose a permissionless `extend_ttl` on your own contract and schedule that — `contracts/examples/self-extending` shows the pattern.
 
 ## Prerequisites
 

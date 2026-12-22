@@ -8,6 +8,8 @@
 //! The guardian turns that chore into a SoroCron job: schedule
 //! `extend(contract, threshold, extend_to)` and keepers keep the contract's
 //! instance and code alive, paid from the job's deposit.
+//! Each successful call also extends the guardian's own instance and code,
+//! using the same threshold and capped target, so scheduled calls keep it alive.
 //!
 //! Scope: a contract can extend another contract's **instance and code**
 //! entries, not its persistent or temporary storage. Contracts that need
@@ -61,6 +63,7 @@ impl TtlGuardian {
         threshold: u32,
         extend_to: u32,
     ) -> Result<u32, Error> {
+        extend_guardian(&env, threshold, extend_to)?;
         extend_one(&env, contract, threshold, extend_to)
     }
 
@@ -91,12 +94,23 @@ impl TtlGuardian {
             }
             i += 1;
         }
+        extend_guardian(&env, threshold, extend_to)?;
         let mut requested = Vec::new(&env);
         for contract in contracts.iter() {
             requested.push_back(extend_one(&env, contract, threshold, extend_to)?);
         }
         Ok(requested)
     }
+}
+
+fn extend_guardian(env: &Env, threshold: u32, extend_to: u32) -> Result<(), Error> {
+    let extend_to = extend_to.min(env.storage().max_ttl());
+    if threshold > extend_to {
+        return Err(Error::InvalidTtl);
+    }
+    env.deployer()
+        .extend_ttl(env.current_contract_address(), threshold, extend_to);
+    Ok(())
 }
 
 fn extend_one(env: &Env, contract: Address, threshold: u32, extend_to: u32) -> Result<u32, Error> {
@@ -150,6 +164,23 @@ mod test {
 
         assert_eq!(guardian.extend(&dummy, &target, &target), target);
         assert_eq!(env.deployer().get_contract_instance_ttl(&dummy), target);
+    }
+
+    #[test]
+    fn extends_its_own_instance_and_code_ttl() {
+        let (env, dummy, guardian) = setup();
+        let target = env.deployer().get_contract_instance_ttl(&dummy) + 10_000;
+
+        guardian.extend(&dummy, &target, &target);
+
+        assert_eq!(
+            env.deployer().get_contract_instance_ttl(&guardian.address),
+            target
+        );
+        assert_eq!(
+            env.deployer().get_contract_code_ttl(&guardian.address),
+            target
+        );
     }
 
     #[test]
@@ -247,5 +278,29 @@ mod test {
         env.ledger().with_mut(|l| l.sequence_number += ttl * 2);
         let client = DummyClient::new(&env, &dummy);
         assert_eq!(client.ping(), 1);
+    }
+
+    #[test]
+    fn daily_calls_keep_guardian_callable_past_its_original_expiry() {
+        let (env, dummy, guardian) = setup();
+        let initial_ttl = env.deployer().get_contract_instance_ttl(&guardian.address);
+        let threshold = 1_000;
+        let extend_to = 5_000;
+
+        // Run once per simulated day, continuing well beyond the guardian's
+        // initial expiry. Each call refreshes its instance and code TTL.
+        for _ in 0..=(initial_ttl / threshold + 2) {
+            env.ledger().with_mut(|l| l.sequence_number += threshold);
+            assert_eq!(guardian.extend(&dummy, &threshold, &extend_to), extend_to);
+        }
+
+        let client = super::TtlGuardianClient::new(&env, &guardian.address);
+        let final_threshold = 3_000;
+        assert_eq!(
+            client.extend(&dummy, &final_threshold, &extend_to),
+            extend_to
+        );
+        assert!(env.deployer().get_contract_instance_ttl(&guardian.address) >= extend_to);
+        assert!(env.deployer().get_contract_code_ttl(&guardian.address) >= extend_to);
     }
 }
