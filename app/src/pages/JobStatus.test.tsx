@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { JobStatus } from "@sorocron/sdk";
 import { BY_STATUS, LABEL } from "../test/fixtures";
 import { JobDetail } from "./JobDetail";
@@ -64,5 +64,26 @@ describe("Job detail page", () => {
     withJobs();
     render(<JobDetail id={999n} />);
     expect(screen.getByText("This job doesn't exist")).toBeTruthy();
+  });
+
+  it("warns when the registry admin has halted the target", async () => {
+    const isTargetHalted = vi.fn(async () => true);
+    state.registry = { jobs: [BY_STATUS.due], loading: false, cron: { isTargetHalted } };
+    render(<JobDetail id={BY_STATUS.due.id} />);
+
+    expect(await screen.findByRole("status", { name: "Target halted" })).toBeTruthy();
+    expect(screen.getByText(/admin has halted this target/)).toBeTruthy();
+    expect(screen.getByText(/still withdraw the job's remaining funds or cancel it/)).toBeTruthy();
+    expect(isTargetHalted).toHaveBeenCalledWith(BY_STATUS.due.target);
+  });
+
+  it("does not show a warning when the target is not halted", async () => {
+    state.registry = { jobs: [BY_STATUS.due], loading: false, cron: { isTargetHalted: vi.fn(async () => false) } };
+    render(<JobDetail id={BY_STATUS.due.id} />);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole("status", { name: "Target halted" })).toBeNull();
   });
 });
