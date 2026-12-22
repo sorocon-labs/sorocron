@@ -4,7 +4,7 @@ example_counter 663
 example_dca 7248
 example_flag_resolver 1606
 example_limit_order 6438
-example_liquidation_position 9714
+example_liquidation_position 11157
 example_nft_floor_trigger 4221
 example_oracle_trigger 4691
 example_payroll 3997
@@ -14,7 +14,7 @@ example_self_extending 2067
 example_subscription 5771
 example_timelock 4956
 example_timelock_resolver 3819
-example_vesting 7392
+example_vesting 8073
 executor 888
 registry 57975
 ttl_guardian 2959
