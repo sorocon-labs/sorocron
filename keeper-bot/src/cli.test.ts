@@ -95,44 +95,43 @@ describe("jobs list --owner (#206)", () => {
   const OWNER = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
   const OTHER = "GBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBJ4D";
 
-  it("uses jobsByOwner + getJob when owner is set and skips undefined entries", async () => {
+  it("uses the SDK's jobsOf when owner is set (#328)", async () => {
     const owned = makeJob(7n, OWNER);
     const allJobs = vi.fn(async () => [owned, makeJob(8n, OTHER)]);
-    const jobsByOwner = vi.fn(async () => [7n, 99n]);
-    const getJob = vi.fn(async (id: bigint) => (id === 7n ? owned : undefined));
+    const jobsOf = vi.fn(async () => [owned]);
 
-    const result = await loadJobsForList({ allJobs, jobsByOwner, getJob }, OWNER);
+    const result = await loadJobsForList({ allJobs, jobsOf }, OWNER);
 
     expect(result).toEqual([owned]);
-    expect(jobsByOwner).toHaveBeenCalledWith(OWNER);
-    expect(getJob).toHaveBeenCalledTimes(2);
+    expect(jobsOf).toHaveBeenCalledWith(OWNER);
     expect(allJobs).not.toHaveBeenCalled();
   });
 
   it("falls back to allJobs when no owner filter is given", async () => {
     const jobs = [makeJob(1n, OWNER), makeJob(2n, OTHER)];
     const allJobs = vi.fn(async () => jobs);
-    const jobsByOwner = vi.fn(async () => []);
-    const getJob = vi.fn(async () => undefined);
+    const jobsOf = vi.fn(async () => []);
 
-    const result = await loadJobsForList({ allJobs, jobsByOwner, getJob });
+    const result = await loadJobsForList({ allJobs, jobsOf });
 
     expect(result).toEqual(jobs);
     expect(allJobs).toHaveBeenCalledTimes(1);
-    expect(jobsByOwner).not.toHaveBeenCalled();
+    expect(jobsOf).not.toHaveBeenCalled();
   });
 
   it("does not call allJobs when `jobs list --owner` runs through the CLI", async () => {
     const owned = makeJob(4n, OWNER);
     const allJobs = vi.fn(async () => [owned, makeJob(5n, OTHER)]);
-    const jobsByOwner = vi.fn(async () => [4n]);
-    const getJob = vi.fn(async (id: bigint) => (id === 4n ? owned : undefined));
-
-    const connectSpy = vi.spyOn(SoroCron, "connect").mockResolvedValue({
+    // The real jobsOf, over a registry whose owner index also holds a
+    // job that no longer exists.
+    const client = {
       allJobs,
-      jobsByOwner,
-      getJob,
-    } as never);
+      jobsByOwner: vi.fn(async () => [99n, 4n]),
+      getJob: vi.fn(async (id: bigint) => (id === 4n ? owned : undefined)),
+    };
+    const jobsOf = vi.fn((owner: string) => SoroCron.prototype.jobsOf.call(client as never, owner));
+
+    const connectSpy = vi.spyOn(SoroCron, "connect").mockResolvedValue({ ...client, jobsOf } as never);
     const logs: string[] = [];
     const logSpy = vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => {
       logs.push(args.map(String).join(" "));
@@ -144,8 +143,10 @@ describe("jobs list --owner (#206)", () => {
 
     try {
       await program.parseAsync(["node", "sorocron", "jobs", "list", "--owner", OWNER]);
-      expect(jobsByOwner).toHaveBeenCalledWith(OWNER);
-      expect(getJob).toHaveBeenCalledWith(4n);
+      expect(jobsOf).toHaveBeenCalledWith(OWNER);
+      expect(client.jobsByOwner).toHaveBeenCalledWith(OWNER);
+      expect(client.getJob).toHaveBeenCalledWith(4n);
+      expect(client.getJob).toHaveBeenCalledWith(99n);
       expect(allJobs).not.toHaveBeenCalled();
       const output = logs.join("\n");
       expect(output).toContain("4");

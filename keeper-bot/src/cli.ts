@@ -360,8 +360,7 @@ jobs
     const { stopped, sleep } = interruptible();
     do {
       try {
-        const ids = await cron.jobsByOwner(owner);
-        const list = (await Promise.all(ids.map((id) => cron.getJob(id)))).filter((j): j is Job => Boolean(j));
+        const list = await cron.jobsOf(owner);
         for (const { alert } of watch.check(list, now())) {
           out({ ...alert, owner }, () => `${new Date().toISOString()}  [${alert.severity}] ${alert.message}`);
           await alerts.notify(alert, `${alert.kind}:${alert.details?.job}`);

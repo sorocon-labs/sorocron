@@ -153,7 +153,7 @@ await cron.createJob(
 
 | Method | Contract function |
 |---|---|
-| `createJob`, `createJobs` | `create_job`, `create_jobs` |
+| `createJob`, `createJobs` | `create_job`, `create_jobs`. `createJobs` and `withdrawStakes` reject an empty batch or one over `MAX_BATCH` (20), and `createJobs` mismatched `deposits`, with the contract's own `SoroCronError` before simulating |
 | `prepareCreateJob` | simulates `create_job` without sending; when an all-or-nothing `createJobs` batch fails, it shows which job the registry rejects |
 | `updateJob`, `fundJob`, `setJobActive`, `withdrawJobBalance`, `cancelJob` | job owner functions |
 | `prepareUpdateJob` | simulates `update_job` without sending: the registry's verdict and resource fee, for a dry run |
@@ -162,8 +162,9 @@ await cron.createJob(
 | `pendingAdmin` | admin handover in progress |
 | `stake`, `beginUnbonding`, `withdrawStake`, `execute`, `executeBatch` | keeper functions |
 | `config`, `limits`, `version`, `jobCount`, `getJob`, `getJobs`, `allJobs`, `jobsByOwner`, `getKeeper`, `isDue` | views |
+| `jobsOf(owner)` | an owner's jobs as `Job` objects in id order: `jobsByOwner`, then `get_job` with at most `JOBS_OF_CONCURRENCY` (10) reads in flight, skipping jobs that no longer exist |
 | `getJobArgs` | a job's arguments as stored (`xdr.ScVal[]`), to pass back to `updateJob` unchanged |
-| `jobExecutions`, `recentExecutions` | one job's runs, newest first, or every job's recent runs, from `JobExecuted` events |
+| `jobExecutions`, `recentExecutions` | one job's runs, newest first, or every job's recent runs, oldest first, from `JobExecuted` events. Both filter by topic on the RPC server and follow pages to the latest ledger; `recentExecutions({ limit })` keeps the newest `limit` runs and sets `truncated` on the result when it dropped older ones |
 | `ttlEvents` | when the TTL Guardian last extended a contract, from its `TtlExtended` events |
 | `prepareSet*`, `prepareProposeAdmin`, `prepareProposeUpgrade`, ... | admin functions, as unsigned transactions (see below) |
 

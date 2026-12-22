@@ -2,17 +2,14 @@ import type { Job } from "@sorocron/sdk";
 
 export interface JobsListClient {
   allJobs(): Promise<Job[]>;
-  jobsByOwner(owner: string): Promise<bigint[]>;
-  getJob(id: bigint): Promise<Job | undefined>;
+  jobsOf(owner: string): Promise<Job[]>;
 }
 
 /**
- * Load only an owner's jobs via `jobs_by_owner` when filtering by owner,
- * falling back to `allJobs` only when listing the full registry (#206).
+ * Load only an owner's jobs with the SDK's `jobsOf` (`jobs_by_owner`, then
+ * `get_job` with a concurrency cap) when filtering by owner, falling back to
+ * `allJobs` only when listing the full registry (#206, #328).
  */
 export async function loadJobsForList(cron: JobsListClient, owner?: string): Promise<Job[]> {
-  if (!owner) return cron.allJobs();
-  const ids = await cron.jobsByOwner(owner);
-  const jobs = await Promise.all(ids.map((id) => cron.getJob(id)));
-  return jobs.filter((job): job is Job => job !== undefined);
+  return owner ? cron.jobsOf(owner) : cron.allJobs();
 }
