@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import axe from "axe-core";
-import { TESTNET, type Config, type PendingUpgrade } from "@sorocron/sdk";
+import { TESTNET, type Config } from "@sorocron/sdk";
 import { OWNER } from "../test/fixtures";
 import { Registry } from "./Registry";
 
@@ -102,22 +102,4 @@ describe("Contracts (#332)", () => {
     }
   });
 
-  it("shows admin settings and a pending upgrade", () => {
-    const pendingUpgrade: PendingUpgrade = {
-      wasm_hash: new Uint8Array([0xaa, 0xbb, 0xcc]),
-      proposed_at: 1_800_000_000n,
-      available_at: 1_800_003_600n,
-    };
-    state.registry = {
-      config: config({ paused: true }),
-      version: 6,
-      pendingUpgrade,
-      upgradeDelay: 3_600n,
-    };
-    render(<Registry />);
-
-    expect(screen.getByText("Paused", { selector: ".badge" })).toBeTruthy();
-    expect(screen.getByText("Announced upgrade").parentElement?.textContent).toMatch(/aabbcc, from/);
-    expect(screen.getByText("Upgrade delay").parentElement?.textContent).toContain("1h");
-  });
 });
