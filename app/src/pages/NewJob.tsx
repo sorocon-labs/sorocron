@@ -90,6 +90,7 @@ export function NewJob() {
   const [resolver, setResolver] = useState("");
   const [keeperRows, setKeeperRows] = useState<KeeperRow[]>([]);
   const [afterJob, setAfterJob] = useState("");
+  const [afterJobError, setAfterJobError] = useState<{ id: string; message: string }>();
   const [rampFee, setRampFee] = useState(false);
   const [maxFee, setMaxFee] = useState("");
 
@@ -156,6 +157,7 @@ export function NewJob() {
     const errors: Record<string, string> = { ...timing.errors, ...limits.errors, ...allowed.errors };
     const after = afterJob.trim();
     if (after && !/^\d+$/.test(after)) errors.after = "Enter a job id, like 12.";
+    else if (after && afterJobError?.id === after) errors.after = afterJobError.message;
     return {
       errors,
       interval: timing.interval,
@@ -167,7 +169,7 @@ export function NewJob() {
       keepers: allowed.keepers,
       after: after ? BigInt(after) : undefined,
     };
-  }, [when, afterJob, limitRuns, maxRuns, startAt, endAt, resolver, keeperRows, config]);
+  }, [when, afterJob, afterJobError, limitRuns, maxRuns, startAt, endAt, resolver, keeperRows, config]);
 
   const funding = useMemo(() => {
     const fees = checkFees(fee, rampFee, maxFee);
@@ -219,8 +221,28 @@ export function NewJob() {
   };
   const scheduleText = describeSchedule({ schedule: plan.schedule, interval: plan.period });
 
-  const next = () => {
-    if (!valid(step)) return setAttempted(true);
+  const next = async () => {
+    let verifiedAfter = false;
+    if (step === 1 && afterJob.trim() && /^\d+$/.test(afterJob.trim()) && typeof cron?.getJob === "function") {
+      const id = afterJob.trim();
+      try {
+        const followed = await cron.getJob(BigInt(id));
+        if (!followed) {
+          setAfterJobError({ id, message: "No job exists with that id." });
+          setAttempted(true);
+          return;
+        }
+        setAfterJobError(undefined);
+        verifiedAfter = true;
+      } catch {
+        setAfterJobError({ id, message: "Could not verify this job id. Try again." });
+        setAttempted(true);
+        return;
+      }
+    }
+    const errors = { ...stepErrors[step] };
+    if (verifiedAfter) delete errors.after;
+    if (Object.keys(errors).length > 0) return setAttempted(true);
     setAttempted(false);
     setStep((s) => Math.min(STEPS.length - 1, s + 1));
   };
@@ -421,7 +443,16 @@ export function NewJob() {
                   error={show(plan.errors, "after")}
                   hint="This job then runs once after each new run of that job, for example harvest, then compound."
                 >
-                  <TextInput id="after" value={afterJob} onChange={setAfterJob} inputMode="numeric" placeholder="Job id" />
+                  <TextInput
+                    id="after"
+                    value={afterJob}
+                    onChange={(value) => {
+                      setAfterJob(value);
+                      setAfterJobError(undefined);
+                    }}
+                    inputMode="numeric"
+                    placeholder="Job id"
+                  />
                 </Field>
               </Disclosure>
               <Disclosure title="Only let certain keepers run it">
