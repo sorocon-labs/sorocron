@@ -4,6 +4,7 @@ import { LOCAL, TESTNET } from "@sorocron/sdk";
 import { Asset } from "@stellar/stellar-sdk";
 import { NetworkProvider, explorerUrl, parseNetwork, searchFor, useNetwork, walletMismatch } from "./network";
 import { RegistryProvider, useRegistry } from "./registry";
+import { useAllJobs } from "./jobs";
 
 const connect = vi.hoisted(() => vi.fn());
 vi.mock("@sorocron/sdk", async (original) => ({
@@ -108,7 +109,8 @@ describe("switching networks (#225)", () => {
   }
 
   function Probe() {
-    const { jobs, loading } = useRegistry();
+    // The full job list loads only while a page asks for it (#335).
+    const { jobs, loading } = useAllJobs();
     const { network, switchTo } = useNetwork();
     return (
       <>

@@ -7,12 +7,31 @@ export const REPO_URL = "https://github.com/sorocon-labs/sorocron";
 /** The documentation site, published with the app by .github/workflows/pages.yml. */
 export const DOCS_URL = "https://sorocon-labs.github.io/sorocron/docs/";
 const REFRESH_MS = 15_000;
+/**
+ * Handover lookups (one `pending_job_owner` per owned job plus an event scan)
+ * run on every Nth poll rather than every poll (#335), and after any explicit
+ * `refresh()`, e.g. once a transaction lands.
+ */
+export const HANDOVER_EVERY = 4;
 
 export interface RegistryState {
   cron?: SoroCron;
   config?: Config;
   version?: number;
+  /**
+   * Every live job, loaded only while a page that shows registry-wide data
+   * is open (#335); empty otherwise. Pages read it with `useAllJobs`, which
+   * asks for it.
+   */
   jobs: Job[];
+  /** Whether `jobs` currently holds the full list. */
+  allJobsLoaded: boolean;
+  /** Ask for the full job list while mounted; returns the cleanup. */
+  watchAllJobs: () => () => void;
+  /** The connected account's jobs, from `jobs_by_owner` (#335). */
+  myJobs: Job[];
+  /** Jobs other owners are handing to the connected account. */
+  incomingJobs: Job[];
   /** `undefined` while unknown or without a wallet, `null` when not a keeper. */
   keeper?: Keeper | null;
   /** The connected keeper's reputation summary, when it is one. */
@@ -29,7 +48,8 @@ export interface RegistryState {
   loading: boolean;
   error?: string;
   updatedAt?: number;
-  refresh: () => Promise<void>;
+  /** Reload now. Handover lookups run too unless `handovers: false`. */
+  refresh: (options?: { handovers?: boolean }) => Promise<void>;
 }
 
 const RegistryContext = createContext<RegistryState | null>(null);
@@ -46,6 +66,9 @@ export function RegistryProvider({ account, children }: { account?: string; chil
   const [config, setConfig] = useState<Config>();
   const [version, setVersion] = useState<number>();
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [allJobsLoaded, setAllJobsLoaded] = useState(false);
+  const [myJobs, setMyJobs] = useState<Job[]>([]);
+  const [incomingJobs, setIncomingJobs] = useState<Job[]>([]);
   const [keeper, setKeeper] = useState<Keeper | null>();
   const [keeperStats, setKeeperStats] = useState<KeeperStats>();
   const [pendingUpgrade, setPendingUpgrade] = useState<PendingUpgrade>();
@@ -58,6 +81,10 @@ export function RegistryProvider({ account, children }: { account?: string; chil
   // the same registry, and one started before a switch is dropped.
   const inFlight = useRef<SoroCron>(undefined);
   const current = useRef<SoroCron>(undefined);
+  // A refresh asked for while one was running; it runs once that finishes.
+  const rerun = useRef<{ handovers: boolean } | undefined>(undefined);
+  // How many mounted pages want the full job list.
+  const allWatchers = useRef(0);
 
   // Another network is another registry: nothing loaded from the last one applies.
   useEffect(() => {
@@ -66,6 +93,9 @@ export function RegistryProvider({ account, children }: { account?: string; chil
     setConfig(undefined);
     setVersion(undefined);
     setJobs([]);
+    setAllJobsLoaded(false);
+    setMyJobs([]);
+    setIncomingJobs([]);
     setKeeper(undefined);
     setKeeperStats(undefined);
     setPendingUpgrade(undefined);
@@ -101,64 +131,137 @@ export function RegistryProvider({ account, children }: { account?: string; chil
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [account, key]);
 
-  const refresh = useCallback(async () => {
-    if (!cron || inFlight.current === cron) return;
-    inFlight.current = cron;
-    const stale = () => current.current !== cron;
-    try {
-      const [nextConfig, nextJobs, nextVersion, nextKeeper, nextStats] = await Promise.all([
-        cron.config(),
-        cron.allJobs(),
-        cron.version(),
-        account ? cron.getKeeper(account) : Promise.resolve(undefined),
-        account ? cron.keeperStats(account).catch(() => undefined) : Promise.resolve(undefined),
-      ]);
-      // Upgrade announcements and job handovers arrived in v5.
-      if (nextVersion >= 5) {
-        const owned = account ? nextJobs.filter((j) => j.owner === account) : [];
-        const [upgrade, delay, outgoing, incoming] = await Promise.all([
-          cron.pendingUpgrade().catch(() => undefined),
-          cron.upgradeDelay().catch(() => undefined),
-          Promise.all(owned.map(async (j) => [j.id, await cron.pendingJobOwner(j.id).catch(() => undefined)] as const)),
-          account ? cron.handoversTo(account).catch(() => [] as bigint[]) : Promise.resolve([] as bigint[]),
-        ]);
-        if (stale()) return;
-        const next = new Map<bigint, string>();
-        for (const [id, to] of outgoing) if (to) next.set(id, to);
-        for (const id of incoming) next.set(id, account!);
-        setPendingUpgrade(upgrade ?? undefined);
-        setUpgradeDelay(delay);
-        setHandovers(next);
+  const refresh = useCallback(
+    async ({ handovers: withHandovers = true }: { handovers?: boolean } = {}) => {
+      if (!cron) return;
+      if (inFlight.current === cron) {
+        rerun.current = { handovers: withHandovers || (rerun.current?.handovers ?? false) };
+        return;
       }
-      if (stale()) return;
-      setConfig(nextConfig);
-      setJobs(nextJobs);
-      setVersion(nextVersion);
-      setKeeper(account ? (nextKeeper ?? null) : undefined);
-      setKeeperStats(nextStats ?? undefined);
-      setError(undefined);
-      setUpdatedAt(Date.now());
-    } catch (err) {
-      if (!stale()) setError(describe(err));
-    } finally {
-      if (inFlight.current === cron) inFlight.current = undefined;
-      if (!stale()) setLoading(false);
-    }
-  }, [cron, account]);
+      inFlight.current = cron;
+      const stale = () => current.current !== cron;
+      const wantAll = allWatchers.current > 0;
+      try {
+        const [nextConfig, nextAll, nextVersion, nextKeeper, nextStats, ownedIds] = await Promise.all([
+          cron.config(),
+          // The full list only while a page shows registry-wide data (#335).
+          wantAll ? cron.allJobs() : Promise.resolve(undefined),
+          cron.version(),
+          account ? cron.getKeeper(account) : Promise.resolve(undefined),
+          account ? cron.keeperStats(account).catch(() => undefined) : Promise.resolve(undefined),
+          account && !wantAll ? cron.jobsByOwner(account) : Promise.resolve(undefined),
+        ]);
+        // The account's own jobs: from the full list when it was loaded anyway,
+        // otherwise one `get_job` per id the account owns.
+        const owned = !account
+          ? []
+          : nextAll
+            ? nextAll.filter((j) => j.owner === account)
+            : await loadJobs(cron, ownedIds ?? []);
+        // Upgrade announcements and job handovers arrived in v5.
+        if (nextVersion >= 5) {
+          const [upgrade, delay] = await Promise.all([cron.pendingUpgrade().catch(() => undefined), cron.upgradeDelay().catch(() => undefined)]);
+          if (stale()) return;
+          setPendingUpgrade(upgrade ?? undefined);
+          setUpgradeDelay(delay);
+          if (withHandovers) {
+            const [outgoing, incoming] = await Promise.all([
+              Promise.all(owned.map(async (j) => [j.id, await cron.pendingJobOwner(j.id).catch(() => undefined)] as const)),
+              account ? cron.handoversTo(account).catch(() => [] as bigint[]) : Promise.resolve([] as bigint[]),
+            ]);
+            const offered = nextAll ? nextAll.filter((j) => incoming.includes(j.id)) : await loadJobs(cron, incoming);
+            if (stale()) return;
+            const next = new Map<bigint, string>();
+            for (const [id, to] of outgoing) if (to) next.set(id, to);
+            for (const id of incoming) next.set(id, account!);
+            setHandovers(next);
+            setIncomingJobs(offered);
+          }
+        }
+        if (stale()) return;
+        setConfig(nextConfig);
+        if (nextAll) {
+          setJobs(nextAll);
+          setAllJobsLoaded(true);
+        }
+        setMyJobs(owned);
+        setVersion(nextVersion);
+        setKeeper(account ? (nextKeeper ?? null) : undefined);
+        setKeeperStats(nextStats ?? undefined);
+        setError(undefined);
+        setUpdatedAt(Date.now());
+      } catch (err) {
+        if (!stale()) setError(describe(err));
+      } finally {
+        if (inFlight.current === cron) inFlight.current = undefined;
+        if (!stale()) setLoading(false);
+        const again = rerun.current;
+        rerun.current = undefined;
+        if (again && !stale()) void refresh(again);
+      }
+    },
+    // `refresh` calls itself for a queued rerun; the latest one is fine.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [cron, account],
+  );
+
+  const watchAllJobs = useCallback(() => {
+    allWatchers.current += 1;
+    // The first page to ask loads the list now rather than at the next poll.
+    if (allWatchers.current === 1) void refresh({ handovers: false });
+    return () => {
+      allWatchers.current -= 1;
+      // Deferred, so moving between two pages that both want the list
+      // (unmount, then mount) doesn't drop it in between.
+      setTimeout(() => {
+        if (allWatchers.current > 0) return;
+        setJobs([]);
+        setAllJobsLoaded(false);
+      }, 0);
+    };
+  }, [refresh]);
 
   useEffect(() => {
     if (!cron) return;
     void refresh();
-    return pollWhileVisible(() => void refresh(), REFRESH_MS);
+    let tick = 0;
+    return pollWhileVisible(() => {
+      tick += 1;
+      void refresh({ handovers: tick % HANDOVER_EVERY === 0 });
+    }, REFRESH_MS);
   }, [cron, refresh]);
 
   return (
     <RegistryContext.Provider
-      value={{ cron, config, version, jobs, keeper, keeperStats, pendingUpgrade, upgradeDelay, handovers, loading, error, updatedAt, refresh }}
+      value={{
+        cron,
+        config,
+        version,
+        jobs,
+        allJobsLoaded,
+        watchAllJobs,
+        myJobs,
+        incomingJobs,
+        keeper,
+        keeperStats,
+        pendingUpgrade,
+        upgradeDelay,
+        handovers,
+        loading,
+        error,
+        updatedAt,
+        refresh,
+      }}
     >
       {children}
     </RegistryContext.Provider>
   );
+}
+
+/** Jobs by id, in id order, skipping any that no longer exist. */
+async function loadJobs(cron: SoroCron, ids: readonly bigint[]): Promise<Job[]> {
+  const jobs = await Promise.all(ids.map((id) => cron.getJob(id)));
+  return jobs.filter((job): job is Job => job !== undefined).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
 /**

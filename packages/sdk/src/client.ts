@@ -81,6 +81,36 @@ export interface UnsignedTransaction<T> {
  */
 export const PAGE_SIZE = 50;
 
+/**
+ * Most items `create_jobs`, `execute_batch` and `withdraw_stakes` accept in
+ * one call. It mirrors `MAX_BATCH` in contracts/registry/src/lib.rs
+ * (`client.test.ts` fails when the two differ); `limits().max_batch` reads
+ * it from a deployed registry. The SDK checks it before simulating, so an
+ * oversized batch fails without an RPC round trip.
+ */
+export const MAX_BATCH = 20;
+
+/** Most `get_job` reads `jobsOf` has in flight at once. */
+export const JOBS_OF_CONCURRENCY = 10;
+
+export interface RecentExecutionsOptions {
+  /**
+   * First ledger to read. Default: about a day back. Clamped to what the
+   * RPC server still holds, so `1` means "as far back as it keeps".
+   */
+  startLedger?: number;
+  /**
+   * Keep at most this many runs, the newest ones; the result's `truncated`
+   * says whether older ones were dropped. Default: every run found.
+   */
+  limit?: number;
+  /** Events per RPC request (RPC maximum 10,000). Default 1,000. */
+  pageSize?: number;
+}
+
+/** `JobExecuted` receipts, oldest first. `truncated` is set when `limit` dropped older runs. */
+export type RecentExecutions = Execution[] & { truncated: boolean };
+
 export interface JobExecutionsOptions {
   /** First ledger to search. Default: as far back as the RPC server keeps events. */
   startLedger?: number;
@@ -233,6 +263,21 @@ export class SoroCron {
     }
   }
 
+  /**
+   * An owner's jobs, in id order: `jobsByOwner`'s ids, each read with
+   * `get_job`, at most `JOBS_OF_CONCURRENCY` at a time. Ids whose job no
+   * longer exists (cancelled, or finished and removed) are skipped.
+   */
+  async jobsOf(owner: string, options: { concurrency?: number } = {}): Promise<Job[]> {
+    const concurrency = options.concurrency ?? JOBS_OF_CONCURRENCY;
+    if (!Number.isSafeInteger(concurrency) || concurrency < 1) {
+      throw new RangeError(`concurrency must be a positive integer, got ${concurrency}`);
+    }
+    const ids = [...new Set(await this.jobsByOwner(owner))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    const jobs = await mapLimit(ids, concurrency, (id) => this.getJob(id));
+    return jobs.filter((job): job is Job => job !== undefined);
+  }
+
   private async pageSize(): Promise<number> {
     if (typeof this.client["limits"] !== "function") return PAGE_SIZE;
     const { max_get_jobs_limit: pageSize } = await this.limits();
@@ -337,10 +382,43 @@ export class SoroCron {
     return fetchEvents(this.server, this.contractId, options);
   }
 
-  /** Recent `JobExecuted` receipts, newest last. */
-  async recentExecutions(options: Omit<FetchEventsOptions, "names"> = {}): Promise<Execution[]> {
-    const page = await this.events({ ...options, names: ["job_executed"] });
-    return page.events.map(toExecution).filter((x): x is Execution => x !== undefined);
+  /**
+   * Recent `JobExecuted` receipts, newest last. The RPC server filters by
+   * the event's topic, so funding, staking and other events neither use up
+   * a page nor get downloaded, and pages are followed up to the latest
+   * ledger. With `limit`, only the newest `limit` runs are kept (memory
+   * stays bounded however busy the registry is) and `truncated` says
+   * whether older ones were dropped.
+   */
+  async recentExecutions(options: RecentExecutionsOptions = {}): Promise<RecentExecutions> {
+    const { limit: cap, pageSize = 1_000 } = options;
+    if (cap !== undefined && (!Number.isSafeInteger(cap) || cap < 0)) {
+      throw new RangeError(`limit must be a non-negative integer, got ${cap}`);
+    }
+    // job_executed's topics are the name, the job id and the keeper.
+    const topics = [topicFilter("job_executed", 2)];
+    const runs: Execution[] = [];
+    let truncated = false;
+    let cursor: string | undefined;
+    for (;;) {
+      const page = await fetchEvents(
+        this.server,
+        this.contractId,
+        cursor === undefined ? { startLedger: options.startLedger, topics, limit: pageSize } : { cursor, topics, limit: pageSize },
+      );
+      for (const event of page.events) {
+        const run = toExecution(event);
+        if (run) runs.push(run);
+      }
+      if (cap !== undefined && runs.length > cap) {
+        runs.splice(0, runs.length - cap);
+        truncated = true;
+      }
+      // A short page is the end; a cursor that doesn't move would loop forever.
+      if (page.events.length < pageSize || !page.cursor || page.cursor === cursor) break;
+      cursor = page.cursor;
+    }
+    return Object.assign(runs, { truncated });
   }
 
   /**
@@ -487,7 +565,14 @@ export class SoroCron {
     return this.send("create_job", { owner: this.publicKey, params, deposit });
   }
 
-  createJobs(jobs: JobParams[], deposits: bigint[]): Promise<Sent<bigint[]>> {
+  /**
+   * Creates up to `MAX_BATCH` jobs in one transaction. An empty or
+   * oversized batch, or `deposits` of a different length, is rejected with
+   * the contract's own `SoroCronError` before anything is simulated.
+   */
+  async createJobs(jobs: JobParams[], deposits: bigint[]): Promise<Sent<bigint[]>> {
+    checkBatch(jobs.length);
+    if (deposits.length !== jobs.length) throw parseContractError("LengthMismatch")!;
     return this.send("create_jobs", { owner: this.publicKey, jobs, deposits });
   }
 
@@ -572,8 +657,13 @@ export class SoroCron {
     return this.send("withdraw_stake", { keeper: this.publicKey });
   }
 
-  /** Pays out every listed keeper whose unbonding has finished. Anyone may send it. */
-  withdrawStakes(keepers: string[]): Promise<Sent<bigint[]>> {
+  /**
+   * Pays out every listed keeper whose unbonding has finished. Anyone may
+   * send it. An empty list or one over `MAX_BATCH` is rejected with the
+   * contract's `InvalidBatchSize` before anything is simulated.
+   */
+  async withdrawStakes(keepers: string[]): Promise<Sent<bigint[]>> {
+    checkBatch(keepers.length);
     return this.send("withdraw_stakes", { keepers });
   }
 
@@ -728,6 +818,25 @@ export function unwrapResult<T>(value: unknown): T {
 export { SoroCronError };
 
 /** Events arrive oldest first; callers want the newest, `limit` of them. */
+/** The contract's batch-size check, done before simulating: same error, no RPC call. */
+function checkBatch(length: number): void {
+  if (length === 0 || length > MAX_BATCH) throw parseContractError("InvalidBatchSize")!;
+}
+
+/** `map` with at most `concurrency` calls in flight; results keep `items`' order. */
+async function mapLimit<T, R>(items: readonly T[], concurrency: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker));
+  return results;
+}
+
 function newestFirst<T>(items: T[], limit: number | undefined): T[] {
   items.reverse();
   return limit === undefined ? items : items.slice(0, limit);

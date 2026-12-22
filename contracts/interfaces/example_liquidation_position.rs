@@ -46,4 +46,21 @@ pub enum Error {
     PositionAlreadyExists = 4,
     NoPosition = 5,
 }
+#[soroban_sdk::contractevent(topics = ["position_opened"], data_format = "map")]
+#[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
+pub struct PositionOpened {
+    #[topic]
+    pub owner: soroban_sdk::Address,
+    pub collateral: i128,
+    pub debt: i128,
+}
+#[soroban_sdk::contractevent(topics = ["position_liquidated"], data_format = "map")]
+#[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
+pub struct PositionLiquidated {
+    #[topic]
+    pub owner: soroban_sdk::Address,
+    pub collateral_price: i128,
+    pub debt_price: i128,
+    pub health_factor: i128,
+}
 

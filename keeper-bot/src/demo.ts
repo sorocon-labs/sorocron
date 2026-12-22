@@ -16,6 +16,9 @@ const link = (hash: string) => (hash && EXPLORER ? `${EXPLORER}/tx/${hash}` : ha
 
 async function main() {
   const deployment = loadDeployment();
+  if (!deployment.counter) {
+    throw new Error("This deployment has no example counter contract.");
+  }
   const keypair = keypairFromEnv();
   const me = keypair.publicKey();
   await ensureFunded(keypair);

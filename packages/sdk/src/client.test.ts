@@ -2,7 +2,8 @@
 import { readFileSync } from "node:fs";
 import { Address, contract, nativeToScVal, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PAGE_SIZE, SoroCron } from "./client.js";
+import { JOBS_OF_CONCURRENCY, MAX_BATCH, PAGE_SIZE, SoroCron } from "./client.js";
+import { SoroCronError, parseContractError } from "./errors.js";
 import { TESTNET } from "./networks.js";
 
 describe("jobsByOwner", () => {
@@ -309,5 +310,236 @@ describe("admin transactions (#220)", () => {
     const cron = await adminClient({ set_paused: call }, null);
     await expect(cron.prepareSetPaused(true)).rejects.toThrow("publicKey");
     expect(call).not.toHaveBeenCalled();
+  });
+});
+
+describe("batch sizes are checked before simulating (#327)", () => {
+  const job = { target: TARGET } as never;
+  const jobs = (n: number) => Array.from({ length: n }, () => job);
+  const deposits = (n: number) => Array.from({ length: n }, () => 1n);
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("MAX_BATCH matches the registry's MAX_BATCH", () => {
+    const src = readFileSync(new URL("../../../contracts/registry/src/lib.rs", import.meta.url), "utf8");
+    const match = /pub const MAX_BATCH: u32 = ([\d_]+);/.exec(src);
+    expect(match, "MAX_BATCH is no longer defined in contracts/registry/src/lib.rs").not.toBeNull();
+    expect(MAX_BATCH, "update MAX_BATCH in client.ts to the registry's MAX_BATCH").toBe(Number(match![1].replaceAll("_", "")));
+  });
+
+  it("empty, 21-item and mismatched batches throw the contract's error with no RPC call", async () => {
+    const createJobs = vi.fn();
+    const withdrawStakes = vi.fn();
+    const getEvents = vi.spyOn(rpc.Server.prototype, "getEvents");
+    const simulate = vi.spyOn(rpc.Server.prototype, "simulateTransaction");
+    const cron = await adminClient({ create_jobs: createJobs, withdraw_stakes: withdrawStakes }, "GOWNER");
+
+    // What `parseContractError` makes of the contract's own failure.
+    const contract = (code: number) => parseContractError(`HostError: Error(Contract, #${code})`)!;
+    const cases: [string, () => Promise<unknown>, number][] = [
+      ["createJobs([])", () => cron.createJobs([], []), 24],
+      ["createJobs(21)", () => cron.createJobs(jobs(MAX_BATCH + 1), deposits(MAX_BATCH + 1)), 24],
+      ["createJobs(2 jobs, 1 deposit)", () => cron.createJobs(jobs(2), deposits(1)), 25],
+      ["createJobs(1 job, 0 deposits)", () => cron.createJobs(jobs(1), []), 25],
+      ["withdrawStakes([])", () => cron.withdrawStakes([]), 24],
+      ["withdrawStakes(21)", () => cron.withdrawStakes(Array.from({ length: MAX_BATCH + 1 }, () => "GKEEPER")), 24],
+    ];
+    for (const [name, call, code] of cases) {
+      const err = await call().then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      expect(err, name).toBeInstanceOf(SoroCronError);
+      const expected = contract(code);
+      expect({ ...(err as SoroCronError), message: (err as Error).message }, name).toEqual({
+        ...expected,
+        message: expected.message,
+      });
+      expect((err as SoroCronError).errorName, name).toBe(code === 24 ? "InvalidBatchSize" : "LengthMismatch");
+    }
+    expect(createJobs).not.toHaveBeenCalled();
+    expect(withdrawStakes).not.toHaveBeenCalled();
+    expect(getEvents).not.toHaveBeenCalled();
+    expect(simulate).not.toHaveBeenCalled();
+  });
+
+  it("batches of 1 and MAX_BATCH go on to the contract", async () => {
+    const createJobs = vi.fn(async (_args: Record<string, unknown>) => {
+      throw new Error("simulated");
+    });
+    const withdrawStakes = vi.fn(async () => {
+      throw new Error("simulated");
+    });
+    const cron = await adminClient({ create_jobs: createJobs, withdraw_stakes: withdrawStakes }, "GOWNER");
+    await expect(cron.createJobs(jobs(MAX_BATCH), deposits(MAX_BATCH))).rejects.toThrow("simulated");
+    await expect(cron.createJobs(jobs(1), deposits(1))).rejects.toThrow("simulated");
+    await expect(cron.withdrawStakes(["GKEEPER"])).rejects.toThrow("simulated");
+    expect(createJobs).toHaveBeenCalledTimes(2);
+    expect(createJobs.mock.calls[0][0]).toMatchObject({ owner: "GOWNER", jobs: jobs(MAX_BATCH), deposits: deposits(MAX_BATCH) });
+    expect(withdrawStakes).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("jobsOf (#328)", () => {
+  const job = (id: bigint) => ({ id, owner: "GOWNER", function: "tick" });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("returns full jobs in id order, skipping ids that no longer exist", async () => {
+    // Out of order and with a duplicate, as an owner's index may hold after cancels and recreates.
+    const ids = [12n, 3n, 40n, 7n, 3n];
+    const getJob = vi.fn(async ({ job_id }: { job_id: bigint }) => ({ result: job_id === 40n ? undefined : job(job_id) }));
+    vi.spyOn(contract.Client, "from").mockResolvedValue({
+      spec: undefined,
+      jobs_by_owner: async () => ({ result: ids }),
+      get_job: getJob,
+    } as never);
+    const cron = await SoroCron.connect({ network: TESTNET });
+
+    const jobs = await cron.jobsOf("GOWNER");
+    expect(jobs.map((j) => j.id)).toEqual([3n, 7n, 12n]);
+    expect(jobs[0]).toEqual(job(3n));
+    expect(getJob).toHaveBeenCalledTimes(4);
+  });
+
+  it("caps the get_job reads in flight", async () => {
+    const ids = Array.from({ length: 25 }, (_, i) => BigInt(i));
+    let inFlight = 0;
+    let most = 0;
+    const getJob = vi.fn(async ({ job_id }: { job_id: bigint }) => {
+      inFlight++;
+      most = Math.max(most, inFlight);
+      // Later ids answer first, so the result's order can't come from timing.
+      await new Promise((resolve) => setTimeout(resolve, 30 - Number(job_id)));
+      inFlight--;
+      return { result: job_id % 5n === 4n ? undefined : job(job_id) };
+    });
+    vi.spyOn(contract.Client, "from").mockResolvedValue({
+      spec: undefined,
+      jobs_by_owner: async () => ({ result: ids }),
+      get_job: getJob,
+    } as never);
+    const cron = await SoroCron.connect({ network: TESTNET });
+
+    const jobs = await cron.jobsOf("GOWNER");
+    expect(most).toBe(JOBS_OF_CONCURRENCY);
+    expect(getJob).toHaveBeenCalledTimes(25);
+    expect(jobs.map((j) => j.id)).toEqual(ids.filter((id) => id % 5n !== 4n));
+
+    most = 0;
+    await cron.jobsOf("GOWNER", { concurrency: 3 });
+    expect(most).toBe(3);
+    await expect(cron.jobsOf("GOWNER", { concurrency: 0 })).rejects.toThrow(RangeError);
+  });
+
+  it("an owner with no jobs reads nothing more", async () => {
+    const getJob = vi.fn();
+    vi.spyOn(contract.Client, "from").mockResolvedValue({
+      spec: undefined,
+      jobs_by_owner: async () => ({ result: [] }),
+      get_job: getJob,
+    } as never);
+    const cron = await SoroCron.connect({ network: TESTNET });
+    expect(await cron.jobsOf("GOWNER")).toEqual([]);
+    expect(getJob).not.toHaveBeenCalled();
+  });
+});
+
+describe("recentExecutions (#330)", () => {
+  const KEEPER = "GA3MGO7TF2Y4KIUEMD7CHD4KMHLVOF5WF7R2UBI4LTPVAG7KSDNVNF53";
+  const entry = (key: string, val: xdr.ScVal) => new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol(key), val });
+  let seq = 0;
+
+  /** A raw RPC event: a run of `jobId`, or another registry event. */
+  function raw(name: string, jobId: bigint, ledger: number) {
+    seq++;
+    const topic = [xdr.ScVal.scvSymbol(name), nativeToScVal(jobId, { type: "u64" })];
+    if (name === "job_executed") topic.push(Address.fromString(KEEPER).toScVal());
+    const value =
+      name === "job_executed"
+        ? xdr.ScVal.scvMap([
+            entry("fee", nativeToScVal(100n, { type: "i128" })),
+            entry("run", nativeToScVal(seq, { type: "u32" })),
+            entry("success", xdr.ScVal.scvBool(true)),
+          ])
+        : xdr.ScVal.scvMap([entry("amount", nativeToScVal(5n, { type: "i128" }))]);
+    return { topic, value, ledger, ledgerClosedAt: "2026-12-20T00:00:00Z", txHash: `tx${seq}`, id: `${ledger}-${seq}` };
+  }
+
+  /** A busy registry: pages of 4, with funding and staking mixed in among the runs. */
+  function busyServer() {
+    const pages = [
+      [raw("job_executed", 1n, 10), raw("job_funded", 1n, 10), raw("job_executed", 2n, 11), raw("keeper_staked", 0n, 11)],
+      [raw("job_executed", 3n, 20), raw("job_executed", 4n, 21), raw("job_funded", 2n, 22), raw("job_executed", 5n, 23)],
+      [raw("job_executed", 6n, 30), raw("job_executed", 7n, 31)],
+    ];
+    const requests: { startLedger?: number; cursor?: string; limit?: number; topics?: string[][] }[] = [];
+    vi.spyOn(rpc.Server.prototype, "getEvents").mockImplementation(async (req: any) => {
+      requests.push({ startLedger: req.startLedger, cursor: req.cursor, limit: req.limit, topics: req.filters[0].topics });
+      const page = pages[requests.length - 1] ?? [];
+      return { events: page, latestLedger: 40, cursor: `c${requests.length}` } as never;
+    });
+    return requests;
+  }
+
+  async function connect() {
+    vi.spyOn(contract.Client, "from").mockResolvedValue({ spec: undefined } as never);
+    return SoroCron.connect({ network: TESTNET });
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("filters on the server by topic and follows the cursor to the latest ledger", async () => {
+    const requests = busyServer();
+    const cron = await connect();
+    const runs = await cron.recentExecutions({ startLedger: 1, pageSize: 4 });
+
+    // Every run on every page, oldest first; the other events are dropped
+    // even when a server returns them.
+    expect(runs.map((r) => r.jobId)).toEqual([1n, 2n, 3n, 4n, 5n, 6n, 7n]);
+    expect(runs.truncated).toBe(false);
+    expect(runs[0]).toMatchObject({ keeper: KEEPER, success: true, fee: 100n });
+
+    expect(requests.map(({ startLedger, cursor, limit }) => ({ startLedger, cursor, limit }))).toEqual([
+      { startLedger: 1, cursor: undefined, limit: 4 },
+      { startLedger: undefined, cursor: "c1", limit: 4 },
+      { startLedger: undefined, cursor: "c2", limit: 4 },
+    ]);
+    // The topic filter: job_executed, then any job id and any keeper.
+    for (const { topics } of requests) {
+      expect(topics).toHaveLength(1);
+      const [name, ...rest] = topics![0];
+      expect(scValToNative(xdr.ScVal.fromXDR(name, "base64"))).toBe("job_executed");
+      expect(rest).toEqual(["*", "*"]);
+    }
+  });
+
+  it("keeps the newest runs when the cap is hit, and says so", async () => {
+    busyServer();
+    const cron = await connect();
+    const runs = await cron.recentExecutions({ startLedger: 1, pageSize: 4, limit: 3 });
+    expect(runs.map((r) => r.jobId)).toEqual([5n, 6n, 7n]);
+    expect(runs.truncated).toBe(true);
+
+    busyServer();
+    const exact = await cron.recentExecutions({ startLedger: 1, pageSize: 4, limit: 7 });
+    expect(exact.map((r) => r.jobId)).toEqual([1n, 2n, 3n, 4n, 5n, 6n, 7n]);
+    expect(exact.truncated).toBe(false);
+
+    await expect(cron.recentExecutions({ limit: -1 })).rejects.toThrow(RangeError);
+  });
+
+  it("starts about a day back by default", async () => {
+    const requests = busyServer();
+    vi.spyOn(rpc.Server.prototype, "getLatestLedger").mockResolvedValue({ sequence: 100_000 } as never);
+    const cron = await connect();
+    await cron.recentExecutions({ pageSize: 4 });
+    expect(requests[0].startLedger).toBe(100_000 - 17_280);
   });
 });

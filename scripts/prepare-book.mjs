@@ -47,6 +47,7 @@ const chapters = {
   "keeper-bot/README.md": "reference/keeper.md",
   "keeper-rs/README.md": "reference/keeper-rs.md",
   "docs/guides/keeper-deployment.md": "guides/keeper-deployment.md",
+  "docs/guides/mainnet-deployment.md": "guides/mainnet-deployment.md",
   "packages/sdk/README.md": "reference/sdk.md",
   "packages/react/README.md": "reference/react.md",
   "docs/modules/contracts.md": "modules/contracts.md",
