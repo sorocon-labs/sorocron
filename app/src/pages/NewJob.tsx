@@ -222,6 +222,7 @@ export function NewJob() {
   const scheduleText = describeSchedule({ schedule: plan.schedule, interval: plan.period });
 
   const next = async () => {
+    let verifiedAfter = false;
     if (step === 1 && afterJob.trim() && /^\d+$/.test(afterJob.trim()) && typeof cron?.getJob === "function") {
       const id = afterJob.trim();
       try {
@@ -232,13 +233,16 @@ export function NewJob() {
           return;
         }
         setAfterJobError(undefined);
+        verifiedAfter = true;
       } catch {
         setAfterJobError({ id, message: "Could not verify this job id. Try again." });
         setAttempted(true);
         return;
       }
     }
-    if (!valid(step)) return setAttempted(true);
+    const errors = { ...stepErrors[step] };
+    if (verifiedAfter) delete errors.after;
+    if (Object.keys(errors).length > 0) return setAttempted(true);
     setAttempted(false);
     setStep((s) => Math.min(STEPS.length - 1, s + 1));
   };
