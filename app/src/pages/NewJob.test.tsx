@@ -21,10 +21,12 @@ vi.mock("../state/wallet", () => ({ useWallet: () => state.wallet }));
 
 const TARGET = TESTNET.contracts.registry;
 let createJob: ReturnType<typeof vi.fn>;
+let getJob: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   createJob = vi.fn(async () => ({ hash: "abc", result: 42n }));
-  state.registry = { cron: { createJob }, config: undefined, refresh: vi.fn() };
+  getJob = vi.fn(async () => ({ id: 12n }));
+  state.registry = { cron: { createJob, getJob }, config: undefined, refresh: vi.fn() };
   state.wallet = { account: "GA3MGO7TF2Y4KIUEMD7CHD4KMHLVOF5WF7R2UBI4LTPVAG7KSDNVNF53", promptConnect: vi.fn() };
 });
 afterEach(cleanup);
@@ -71,6 +73,23 @@ describe("New job form", () => {
     next();
     expect(screen.getByText("Prepay at least one run.")).toBeTruthy();
     onStep(3);
+  });
+
+  it("rejects a follow-job id that does not exist", async () => {
+    getJob.mockResolvedValue(undefined);
+    render(<NewJob />);
+    type("Contract", TARGET);
+    type("Function", "increment");
+    next();
+
+    fireEvent.click(screen.getByRole("button", { name: "Run after another job" }));
+    type("Job it follows", "999");
+    next();
+
+    expect(await screen.findByText("No job exists with that id.")).toBeTruthy();
+    expect(onStep(2)).toBeTruthy();
+    expect(getJob).toHaveBeenCalledWith(999n);
+    expect(createJob).not.toHaveBeenCalled();
   });
 
   it("schedules the job it reviewed, with the right deposit", async () => {
