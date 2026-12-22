@@ -36,7 +36,7 @@ export default () => (
 | `useJobsByOwner(address)` | Jobs an account owns |
 | `useKeeperStatus(address)` | Stake, eligibility, reputation (`keeper_stats`), unbonding time |
 | `useJobExecutions(id, options?)` | One job's runs, newest first (`{ limit, startLedger }`), from the RPC server's retained events; refreshes every minute |
-| `useLeaderboard(options?)` | `{ rows, loading, error, refresh }` for keeper runs and earnings; refreshes every minute by default (`{ refreshMs }` overrides it) |
+| `useLeaderboard(options?)` | `{ rows, truncated, loading, error, refresh }` for keeper runs and earnings, from the newest `LEADERBOARD_RUNS` (10,000) runs the RPC server holds; `truncated` is true when older runs were left out. Refreshes every minute by default (`{ refreshMs }` overrides it) |
 | `useRegistryConfig()` | Registry settings (refreshes every minute) |
 | `useNextRun(job)` | `{ status, secondsUntil, label, schedule }`, ticking every second |
 | `useNow()` | Unix seconds, ticking every second |

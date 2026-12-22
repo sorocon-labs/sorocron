@@ -12,6 +12,7 @@ import {
   useJobsByOwner,
   useKeeperStatus,
   useLeaderboard,
+  LEADERBOARD_RUNS,
   useNextRun,
   useSetJobActive,
   type SoroCronClient,
@@ -50,6 +51,7 @@ function fakeClient() {
   ]);
   const keepers = new Map<string, { info: Keeper; stats: KeeperStats }>();
   const executions: Execution[] = [];
+  let executionsTruncated = false;
   let calls = 0;
   let executionsError: Error | undefined;
   const client: SoroCronClient = {
@@ -61,16 +63,27 @@ function fakeClient() {
     jobsByOwner: async (owner) => [...jobs.values()].filter((j) => j.owner === owner).map((j) => j.id),
     getKeeper: async (k) => keepers.get(k)?.info,
     keeperStats: async (k) => keepers.get(k)?.stats,
-    recentExecutions: async () => {
+    recentExecutions: async (options) => {
       if (executionsError) throw executionsError;
-      return executions;
+      // Like the SDK: the newest `limit` runs, flagged when older ones are dropped.
+      const limit = options?.limit ?? executions.length;
+      const kept = executions.slice(Math.max(0, executions.length - limit));
+      return Object.assign(kept, { truncated: executionsTruncated || kept.length < executions.length });
     },
     config: async () => {
       throw new Error("unused");
     },
     isDue: async () => false,
   };
-  return { client, jobs, keepers, executions, setExecutionsError: (error?: Error) => (executionsError = error), calls: () => calls };
+  return {
+    client,
+    jobs,
+    keepers,
+    executions,
+    setExecutionsError: (error?: Error) => (executionsError = error),
+    setExecutionsTruncated: (truncated: boolean) => (executionsTruncated = truncated),
+    calls: () => calls,
+  };
 }
 
 const wrapper =
@@ -165,6 +178,24 @@ describe("useLeaderboard", () => {
     ]));
     expect(result.current.loading).toBe(false);
     expect(result.current.error).toBeUndefined();
+    expect(result.current.truncated).toBe(false);
+  });
+
+  it("ranks by the newest runs and says so when the cap is hit (#330)", async () => {
+    const f = fakeClient();
+    const run = (keeper: string, ledger: number): Execution => ({
+      jobId: 1n, keeper, success: true, fee: 100n, protocolFee: 0n, run: ledger, nextRun: 0n,
+      lateness: 0n, failures: 0, ledger, closedAt: "", txHash: "",
+    });
+    // An old keeper with many runs, then the cap's worth of runs by a newer one.
+    for (let i = 0; i < 5; i++) f.executions.push(run("GOLD", i));
+    for (let i = 0; i < LEADERBOARD_RUNS; i++) f.executions.push(run("GNEW", 100 + i));
+    const asked = vi.spyOn(f.client, "recentExecutions");
+    const { result } = renderHook(() => useLeaderboard(), { wrapper: wrapper(f.client) });
+    await waitFor(() => expect(result.current.rows).toBeDefined());
+    expect(asked).toHaveBeenCalledWith({ startLedger: 1, limit: LEADERBOARD_RUNS });
+    expect(result.current.rows!.map((r) => [r.keeper, r.runs])).toEqual([["GNEW", LEADERBOARD_RUNS]]);
+    expect(result.current.truncated).toBe(true);
   });
 
   it("exposes recent-execution errors", async () => {

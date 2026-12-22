@@ -141,19 +141,30 @@ export function useRegistryConfig(refreshMs?: number): Polled<Config> {
   return usePolled((c) => c.config(), [], refreshMs ?? 60_000);
 }
 
-/** Keeper runs and earnings from the recent execution events. */
+/** How many of the newest runs `useLeaderboard` ranks keepers by. */
+export const LEADERBOARD_RUNS = 10_000;
+
+/**
+ * Keeper runs and earnings from the execution events the RPC server still
+ * holds. On a busy registry only the newest `LEADERBOARD_RUNS` count, and
+ * `truncated` is true.
+ */
 export function useLeaderboard(options: { refreshMs?: number } = {}): {
   rows: LeaderboardRow[] | undefined;
+  truncated: boolean | undefined;
   loading: boolean;
   error: Error | undefined;
   refresh: () => void;
 } {
-  const { data: rows, loading, error, refresh } = usePolled(
-    async (c) => leaderboard(await c.recentExecutions({ startLedger: 1, limit: 10_000 })),
+  const { data, loading, error, refresh } = usePolled(
+    async (c) => {
+      const runs = await c.recentExecutions({ startLedger: 1, limit: LEADERBOARD_RUNS });
+      return { rows: leaderboard(runs), truncated: runs.truncated === true };
+    },
     [],
     options.refreshMs ?? 60_000,
   );
-  return { rows, loading, error, refresh };
+  return { rows: data?.rows, truncated: data?.truncated, loading, error, refresh };
 }
 
 /**

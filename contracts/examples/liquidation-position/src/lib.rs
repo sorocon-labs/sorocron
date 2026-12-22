@@ -19,7 +19,8 @@
 //! oracle never triggers a liquidation.
 
 use soroban_sdk::{
-    contract, contractclient, contracterror, contractimpl, contracttype, Address, Env, Symbol,
+    contract, contractclient, contracterror, contractevent, contractimpl, contracttype, Address,
+    Env, Symbol,
 };
 
 /// Reflector's asset identifier.
@@ -55,6 +56,27 @@ pub enum Error {
     OracleUnavailable = 3,
     PositionAlreadyExists = 4,
     NoPosition = 5,
+}
+
+/// Published by `open` when a new position is registered.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PositionOpened {
+    #[topic]
+    pub owner: Address,
+    pub collateral: i128,
+    pub debt: i128,
+}
+
+/// Published by `liquidate` when a position is marked liquidated.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PositionLiquidated {
+    #[topic]
+    pub owner: Address,
+    pub collateral_price: i128,
+    pub debt_price: i128,
+    pub health_factor: i128,
 }
 
 #[contracttype]
@@ -118,12 +140,18 @@ impl LiquidationPosition {
         env.storage().instance().set(
             &Key::Position,
             &Position {
-                owner,
+                owner: owner.clone(),
                 collateral,
                 debt,
                 liquidated: false,
             },
         );
+        PositionOpened {
+            owner,
+            collateral,
+            debt,
+        }
+        .publish(&env);
         Ok(())
     }
 
@@ -198,8 +226,33 @@ impl LiquidationPosition {
         if !liquidatable_by(&position, &config, cp, dp) {
             return Err(Error::NotLiquidatable);
         }
+        // Compute health factor for the event (scaled by 1_000_000).
+        let hf = if position.debt == 0 {
+            i128::MAX
+        } else {
+            let num = position
+                .collateral
+                .checked_mul(cp)
+                .and_then(|v| v.checked_mul(config.threshold_bps as i128))
+                .and_then(|v| v.checked_mul(1_000_000));
+            let den = position
+                .debt
+                .checked_mul(dp)
+                .and_then(|v| v.checked_mul(10_000));
+            match (num, den) {
+                (Some(n), Some(d)) if d != 0 => n / d,
+                _ => 0,
+            }
+        };
         position.liquidated = true;
         env.storage().instance().set(&Key::Position, &position);
+        PositionLiquidated {
+            owner: position.owner,
+            collateral_price: cp,
+            debt_price: dp,
+            health_factor: hf,
+        }
+        .publish(&env);
         Ok(())
     }
 }
@@ -235,7 +288,10 @@ fn liquidatable_by(position: &Position, config: &Config, cp: i128, dp: i128) -> 
 #[cfg(test)]
 mod test {
     use super::*;
-    use soroban_sdk::{testutils::Address as _, vec, Address};
+    use soroban_sdk::{
+        testutils::{Address as _, Events as _},
+        vec, Address, Event,
+    };
     use sorocron_testkit::Harness;
 
     /// Reflector stand-in with per-asset prices.
@@ -399,5 +455,76 @@ mod test {
         h.run(job);
         assert!(position.position().unwrap().liquidated);
         assert!(!h.is_due(job), "already liquidated, not due again");
+    }
+
+    #[test]
+    fn open_emits_position_opened_event() {
+        let h = Harness::new();
+        let (_, position) = setup(&h);
+        let owner = Address::generate(&h.env);
+
+        position.open(&owner, &1_000_000_000, &500_000_000);
+
+        let events = h
+            .env
+            .events()
+            .all()
+            .filter_by_contract(&position.address)
+            .events()
+            .to_vec();
+        assert_eq!(events.len(), 1);
+        assert_eq!(
+            events[0],
+            PositionOpened {
+                owner: owner.clone(),
+                collateral: 1_000_000_000,
+                debt: 500_000_000,
+            }
+            .to_xdr(&h.env, &position.address)
+        );
+    }
+
+    #[test]
+    fn liquidate_emits_position_liquidated_event_with_prices_and_health_factor() {
+        let h = Harness::new();
+        let (oracle, position) = setup(&h);
+        let now = h.env.ledger().timestamp();
+        let owner = Address::generate(&h.env);
+
+        position.open(&owner, &1_000_000_000, &500_000_000);
+        // Drop XLM to half → HF = (100 * 0.5 * 8000) / (50 * 10000) = 0.8
+        // = 800_000 scaled by 1_000_000
+        let cp = ONE / 2;
+        let dp = ONE;
+        oracle.set(&Symbol::new(&h.env, "XLM"), &cp, &now);
+        oracle.set(&Symbol::new(&h.env, "USDC"), &dp, &now);
+
+        position.liquidate();
+
+        // env.events().all() reflects the events of the most recent invocation.
+        // After liquidate(), the position contract emitted exactly one event.
+        let events = h
+            .env
+            .events()
+            .all()
+            .filter_by_contract(&position.address)
+            .events()
+            .to_vec();
+        assert_eq!(events.len(), 1);
+
+        // HF = (collateral * cp * threshold_bps * 1_000_000) / (debt * dp * 10_000)
+        //    = (1_000_000_000 * (ONE/2) * 8000 * 1_000_000) / (500_000_000 * ONE * 10_000)
+        // Simplifies to 800_000 (0.8 × 1_000_000)
+        let expected_hf = 800_000_i128;
+        assert_eq!(
+            events[0],
+            PositionLiquidated {
+                owner: owner.clone(),
+                collateral_price: cp,
+                debt_price: dp,
+                health_factor: expected_hf,
+            }
+            .to_xdr(&h.env, &position.address)
+        );
     }
 }

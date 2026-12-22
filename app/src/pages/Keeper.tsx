@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { formatAmount, formatDuration, jobStatus, type Job } from "@sorocron/sdk";
-import { SoroCronProvider, useLeaderboard } from "@sorocron/react";
+import { LEADERBOARD_RUNS, SoroCronProvider, useLeaderboard } from "@sorocron/react";
 import { Icon } from "../components/Icon";
 import { Address, Badge, Button, Card, Empty, Facts, PageHeader, Skeleton, Stat, relative } from "../components/ui";
 import { AmountModal, ConfirmModal } from "../modals";
@@ -254,9 +254,12 @@ function Leaderboard({ account }: { account?: string }) {
 }
 
 function LeaderboardRows({ account }: { account?: string }) {
-  const { rows, error } = useLeaderboard();
+  const { rows, truncated, error } = useLeaderboard();
+  // On a busy registry only the newest runs are ranked; say so rather than
+  // implying the whole week was counted.
+  const note = truncated ? `Newest ${LEADERBOARD_RUNS.toLocaleString("en-US")} runs` : "Last 7 days";
   return (
-    <Card title="Leaderboard" className="span-3" action={<span className="card-note">Last 7 days</span>}>
+    <Card title="Leaderboard" className="span-3" action={<span className="card-note">{note}</span>}>
       {error ? (
         <Empty icon="alert" title="Couldn't load executions">
           {describe(error)}

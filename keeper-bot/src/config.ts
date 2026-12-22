@@ -50,11 +50,17 @@ export interface Deployment {
   registry: string;
   executor: string;
   ttlGuardian: string;
-  counter: string;
-  flagResolver: string;
+  counter?: string;
+  flagResolver?: string;
   feeToken: string;
   admin: string;
+  pendingAdmin?: string;
   deployedAt: string;
+  registryVersion?: number;
+  registryWasmHash?: string;
+  executorWasmHash?: string;
+  ttlGuardianWasmHash?: string;
+  upgradedAt?: string;
 }
 
 /** Contract methods are generated at runtime from the on-chain spec. */
