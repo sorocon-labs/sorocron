@@ -151,7 +151,7 @@ fn admin(env: &Env) -> Address {
 mod test {
     use super::*;
     use soroban_sdk::vec;
-    use sorocron_testkit::Harness;
+    use sorocron_testkit::{Harness, JobParamsExt};
 
     const DAY: u64 = 86_400;
 
@@ -188,8 +188,9 @@ mod test {
         let h = Harness::new();
         let (r, proposal, eta) = setup(&h);
         let governor = h.probe();
-        let mut p = h.params(&governor.address, "hit", vec![&h.env], 3_600);
-        p.resolver = Some(r.address.clone());
+        let p = h
+            .params(&governor.address, "hit", vec![&h.env], 3_600)
+            .with_resolver(&r.address);
         let job = h.create(&p);
         r.bind(&job, &proposal);
 

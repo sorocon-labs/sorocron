@@ -4,6 +4,9 @@ All notable changes to SoroCron are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+- **Testkit job builders cover calendars and job links.** `JobParamsExt` provides fluent daily, weekly, resolver, follower and keeper settings, and `Harness::advance_to` advances to the next weekly UTC slot. Example tests use the helpers instead of patching `JobParams` fields. ([#307](https://github.com/sorocon-labs/sorocron/issues/307))
+
 ### Fixed
 - **TTL Guardian keeps itself alive.** Each `extend` or `extend_many` call now extends the guardian's own instance and code using the requested threshold and capped target, so scheduled guardian jobs continue working past the guardian's original TTL. ([#306](https://github.com/sorocon-labs/sorocron/issues/306))
 - **`vesting` implements `should_run(job_id)` for watched jobs.** `watch(job_id, beneficiary)` (admin-only) binds a scheduled job to its beneficiary and `should_run(job_id)` delegates to `should_run_for(beneficiary)` (or returns `false` for unknown jobs), fixing the README's self-resolved vesting schedule. ([#315](https://github.com/sorocon-labs/sorocron/issues/315))
