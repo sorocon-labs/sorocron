@@ -38,6 +38,7 @@
 
 - [Security model](security.md)
 - [Threat model](threat-model.md)
+- [Deploying to mainnet](guides/mainnet-deployment.md)
 
 # Keepers
 

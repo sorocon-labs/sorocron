@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import axe from "axe-core";
 import { PAGE_SIZE } from "@sorocron/sdk";
 import { href, parse } from "../router";
-import { NOW, OWNER, job } from "../test/fixtures";
+import { BY_STATUS, NOW, OWNER, job } from "../test/fixtures";
 import { Jobs, MyJobs } from "./Jobs";
 
 const state = vi.hoisted(() => ({
@@ -196,5 +196,53 @@ describe("Jobs page pagination (#336)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await waitFor(() => expect(window.location.hash).toBe("#/my-jobs?page=2"));
     expect(screen.getByText("Showing 51–65 of 65")).toBeTruthy();
+  });
+});
+
+describe("Jobs filters and search (#230)", () => {
+  const cases = [
+    ["All", [1, 2, 3, 4, 5, 6, 7], 7],
+    ["Due", [1], 1],
+    ["Scheduled", [2], 1],
+    ["Attention", [3, 5, 6], 3],
+    ["Inactive", [4, 7], 2],
+  ] as const;
+
+  function visibleIds() {
+    return within(screen.getByRole("list", { name: "Jobs" }))
+      .getAllByRole("link")
+      .map((link) => Number(link.getAttribute("aria-label")?.match(/^Job (\d+),/)?.[1]));
+  }
+
+  it.each(cases)("filters %s jobs and reports the expected counts", (filter, ids, count) => {
+    state.registry = { jobs: Object.values(BY_STATUS), loading: false, refresh: vi.fn() };
+    render(<Jobs />);
+
+    const tab = screen.getByRole("tab", { name: new RegExp(`^${filter}`) });
+    expect(tab.textContent).toContain(String(count));
+    if (filter !== "All") fireEvent.click(tab);
+    expect(visibleIds()).toEqual([...ids].sort((a, b) => b - a));
+  });
+
+  it("searches by job id and function name", () => {
+    state.registry = { jobs: Object.values(BY_STATUS), loading: false, refresh: vi.fn() };
+    render(<Jobs />);
+    const search = screen.getByRole("textbox", { name: "Search jobs" });
+
+    fireEvent.change(search, { target: { value: "#5" } });
+    expect(visibleIds()).toEqual([5]);
+    fireEvent.change(search, { target: { value: "job2" } });
+    expect(visibleIds()).toEqual([2]);
+  });
+
+  it("shows helpful empty states for no jobs and no search matches", () => {
+    state.registry = { jobs: [], loading: false, refresh: vi.fn() };
+    const { rerender } = render(<Jobs />);
+    expect(screen.getByText("No jobs yet")).toBeTruthy();
+
+    state.registry = { jobs: Object.values(BY_STATUS), loading: false, refresh: vi.fn() };
+    rerender(<Jobs />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Search jobs" }), { target: { value: "does-not-exist" } });
+    expect(screen.getByText("No jobs match")).toBeTruthy();
   });
 });

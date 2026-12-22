@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { currentFee, describeSchedule, formatAmount, formatDuration, jobStatus, runsRemaining, type Job } from "@sorocron/sdk";
 import { AssignedKeeper } from "../components/AssignedKeeper";
 import { Icon } from "../components/Icon";
@@ -21,6 +21,18 @@ export function JobDetail({ id }: { id: bigint }) {
   const { account, promptConnect } = useWallet();
   const now = useNow();
   const [dialog, setDialog] = useState<Dialog>(null);
+  const [targetHalted, setTargetHalted] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    setTargetHalted(false);
+    if (!job || typeof cron?.isTargetHalted !== "function") return () => { live = false; };
+    cron.isTargetHalted(job.target).then(
+      (halted) => live && setTargetHalted(halted),
+      () => live && setTargetHalted(false),
+    );
+    return () => { live = false; };
+  }, [cron, job?.target]);
 
   const crumbs = (
     <span className="crumbs">
@@ -104,6 +116,15 @@ export function JobDetail({ id }: { id: bigint }) {
           </>
         }
       />
+
+      {targetHalted && (
+        <div className="callout warning" role="status" aria-label="Target halted">
+          <Icon name="alert" size={16} />
+          <span>
+            The registry admin has halted this target, so jobs calling it cannot run. You can still withdraw the job's remaining funds or cancel it for a refund.
+          </span>
+        </div>
+      )}
 
       {offeredToMe && (
         <div className="callout handover" role="region" aria-label="Job handover">

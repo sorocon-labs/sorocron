@@ -52,6 +52,8 @@ The TypeScript keeper, the CLI and the deploy and demo scripts read environment 
 |---|---|
 | `UNBONDING_PERIOD_SECONDS` | Unbonding period for a fresh deployment (CI sets it short for the stake lifecycle test) |
 
+On mainnet, or with `--production`, the deploy script installs only WASM matching a release's `SHA256SUMS` and hands admin to a multisig. Its flags (`--wasm-dir`, `--admin`, `--min-stake`, `--protocol-fee-bps` and the rest) are described in [Deploying to mainnet](guides/mainnet-deployment.md).
+
 ## Dashboard
 
 The dashboard takes no environment variables. It always uses testnet: `NETWORK = TESTNET` in `app/src/state/registry.tsx`, with the addresses from `deployments/testnet.json`.
