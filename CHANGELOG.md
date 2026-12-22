@@ -5,6 +5,7 @@ All notable changes to SoroCron are documented here. The format follows [Keep a 
 ## [Unreleased]
 
 ### Fixed
+- **New Job checks followed job IDs exist.** The schedule step looks up the job selected in "Run after another job" and shows an error when that ID is missing, instead of creating a job that waits forever. ([#229](https://github.com/sorocon-labs/sorocron/issues/229))
 - **`vesting` implements `should_run(job_id)` for watched jobs.** `watch(job_id, beneficiary)` (admin-only) binds a scheduled job to its beneficiary and `should_run(job_id)` delegates to `should_run_for(beneficiary)` (or returns `false` for unknown jobs), fixing the README's self-resolved vesting schedule. ([#315](https://github.com/sorocon-labs/sorocron/issues/315))
 - **Rust keeper `--once` exits non-zero when a pass fails.** `keeper-rs --once` now exits 1 when the tick errors, for example when the RPC endpoint is down, and 0 when it succeeds, after flushing its logs, so cron jobs and Kubernetes CronJobs can detect failed passes. Long-running mode is unchanged. ([#317](https://github.com/sorocon-labs/sorocron/issues/317))
 - **Soroswap replays no longer require the yanked serde 1.0.229 release.** The test workspace now requires Kanatoko 30.1.1 or later in the 30.x series.
