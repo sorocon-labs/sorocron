@@ -18,8 +18,8 @@
 //! ```
 
 use soroban_sdk::{
-    contract, contracterror, contractimpl, contracttype, symbol_short, token::TokenClient, Address,
-    Env, Symbol, Vec,
+    contract, contracterror, contractevent, contractimpl, contracttype, symbol_short,
+    token::TokenClient, Address, Env, Symbol, Vec,
 };
 
 /// Upper bound on recipient count. Keeps `pay()` within one transaction's
@@ -48,6 +48,21 @@ pub enum Error {
 pub struct Recipient {
     pub address: Address,
     pub amount: i128,
+}
+
+/// Summary of one successful payroll run.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PayrollPaid {
+    pub recipients: u32,
+    pub total: i128,
+}
+
+/// Summary of a replacement recipient list.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RecipientsSet {
+    pub count: u32,
 }
 
 #[contract]
@@ -80,6 +95,10 @@ impl Payroll {
         }
         env.storage().instance().set(&RECIPIENTS, &recipients);
         env.storage().instance().extend_ttl(100_000, 500_000);
+        RecipientsSet {
+            count: recipients.len(),
+        }
+        .publish(&env);
         Ok(())
     }
 
@@ -123,6 +142,11 @@ impl Payroll {
 
         env.storage().instance().set(&LAST_PAID, &now);
         env.storage().instance().extend_ttl(100_000, 500_000);
+        PayrollPaid {
+            recipients: recipients.len(),
+            total,
+        }
+        .publish(&env);
         Ok(recipients.len())
     }
 
@@ -162,8 +186,13 @@ impl Payroll {
 
 #[cfg(test)]
 mod test {
-    use super::{Error, Payroll, PayrollClient, Recipient, MAX_RECIPIENTS};
-    use soroban_sdk::{testutils::Address as _, vec, Address, Vec};
+    use super::{
+        Error, Payroll, PayrollClient, PayrollPaid, Recipient, RecipientsSet, MAX_RECIPIENTS,
+    };
+    use soroban_sdk::{
+        testutils::{Address as _, Events as _},
+        vec, Address, Event, Vec,
+    };
     use sorocron_testkit::Harness;
 
     const PERIOD: u64 = 2_592_000; // 30 days
@@ -208,6 +237,43 @@ mod test {
         assert_eq!(payroll.pay(), 2);
         assert_eq!(h.token.balance(&alice), 2 * ONE_TOKEN);
         assert_eq!(h.token.balance(&bob), 4 * ONE_TOKEN);
+    }
+
+    #[test]
+    fn publishes_recipient_set_and_payroll_paid_events() {
+        let (h, payroll) = setup();
+        let alice = Address::generate(&h.env);
+        let bob = Address::generate(&h.env);
+        let recipients = vec![
+            &h.env,
+            Recipient {
+                address: alice,
+                amount: ONE_TOKEN,
+            },
+            Recipient {
+                address: bob,
+                amount: 2 * ONE_TOKEN,
+            },
+        ];
+
+        payroll.set_recipients(&recipients);
+        let recipients_set = RecipientsSet { count: 2 }.to_xdr(&h.env, &payroll.address);
+        let events = h.env.events().all().filter_by_contract(&payroll.address);
+        let payroll_events = events.events();
+        assert_eq!(payroll_events.len(), 1);
+        assert!(payroll_events.contains(&recipients_set));
+
+        h.sac.mint(&payroll.address, &(10 * ONE_TOKEN));
+        payroll.pay();
+        let paid = PayrollPaid {
+            recipients: 2,
+            total: 3 * ONE_TOKEN,
+        }
+        .to_xdr(&h.env, &payroll.address);
+        let events = h.env.events().all().filter_by_contract(&payroll.address);
+        let payroll_events = events.events();
+        assert_eq!(payroll_events.len(), 1);
+        assert!(payroll_events.contains(&paid));
     }
 
     #[test]

@@ -35,4 +35,15 @@ pub enum Error {
     InsufficientBalance = 4,
     InvalidAmount = 5,
 }
+#[soroban_sdk::contractevent(topics = ["payroll_paid"], data_format = "map")]
+#[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
+pub struct PayrollPaid {
+    pub recipients: u32,
+    pub total: i128,
+}
+#[soroban_sdk::contractevent(topics = ["recipients_set"], data_format = "map")]
+#[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
+pub struct RecipientsSet {
+    pub count: u32,
+}
 
