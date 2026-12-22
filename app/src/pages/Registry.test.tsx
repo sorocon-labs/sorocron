@@ -101,4 +101,5 @@ describe("Contracts (#332)", () => {
       expect(within(row(name)).getByText("…")).toBeTruthy();
     }
   });
+
 });
