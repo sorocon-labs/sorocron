@@ -3,11 +3,14 @@ import { Icon } from "../components/Icon";
 import { Address, Badge, Button, Card, Empty, Facts, PageHeader, Skeleton, Stat, StatusBadge, relative } from "../components/ui";
 import { Link, navigate } from "../router";
 import { useNetwork } from "../state/network";
+import { useAllJobs } from "../state/jobs";
 import { useNow, useRegistry } from "../state/registry";
 import { useWallet } from "../state/wallet";
 
 export function Overview() {
-  const { jobs, config, version, loading, cron } = useRegistry();
+  const { config, version, cron } = useRegistry();
+  // Registry-wide stats need every job; loaded only while this page is open (#335).
+  const { jobs, loading } = useAllJobs();
   const { account, promptConnect } = useWallet();
   const { network } = useNetwork();
   const now = useNow();

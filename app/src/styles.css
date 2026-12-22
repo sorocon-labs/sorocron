@@ -2078,6 +2078,11 @@ a.list-row:hover {
   font-weight: 400;
   font-size: 42px;
 }
+.notfound-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 
 /* ---- motion ------------------------------------------------------------- */
 

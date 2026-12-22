@@ -6,6 +6,7 @@ import { Address, Badge, Button, Card, Empty, Facts, Meter, PageHeader, Skeleton
 import { Modal } from "../components/Modal";
 import { AmountModal, ConfirmModal, TransferModal } from "../modals";
 import { Link, navigate } from "../router";
+import { useJob } from "../state/jobs";
 import { useNow, useRegistry } from "../state/registry";
 import { useWallet } from "../state/wallet";
 import { EditJobModal } from "./EditJob";
@@ -14,12 +15,13 @@ import { RunHistory } from "../components/RunHistory";
 type Dialog = "fund" | "withdraw" | "pause" | "cancel" | "manage" | "transfer" | "withdraw-offer" | "accept" | "edit" | null;
 
 export function JobDetail({ id }: { id: bigint }) {
-  const { jobs, loading, cron, handovers } = useRegistry();
+  const { cron, handovers } = useRegistry();
+  // One `get_job`, not the full list (#335).
+  const { job, loading } = useJob(id);
   const { account, promptConnect } = useWallet();
   const now = useNow();
   const [dialog, setDialog] = useState<Dialog>(null);
   const [targetHalted, setTargetHalted] = useState(false);
-  const job = jobs.find((j) => j.id === id);
 
   useEffect(() => {
     let live = true;

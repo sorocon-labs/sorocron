@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { formatAmount, parseAmount, type Sent } from "@sorocron/sdk";
 import { StrKey } from "@stellar/stellar-sdk";
 import { Modal, TxStatus, useTx } from "../components/Modal";
@@ -113,6 +113,8 @@ export function AmountModal({
 }) {
   const tx = useTx();
   const [text, setText] = useState("");
+  // Ties the "Amount" label to its input, so it names the field (#337).
+  const inputId = useId();
 
   useEffect(() => {
     if (open) {
@@ -164,6 +166,7 @@ export function AmountModal({
       {!done && (
         <Field
           label="Amount"
+          htmlFor={inputId}
           error={error}
           hint={
             max !== undefined ? (
@@ -176,7 +179,7 @@ export function AmountModal({
             ) : undefined
           }
         >
-          <TextInput value={text} onChange={setText} inputMode="decimal" placeholder="0.0" suffix="XLM" data-autofocus disabled={pending} />
+          <TextInput id={inputId} value={text} onChange={setText} inputMode="decimal" placeholder="0.0" suffix="XLM" data-autofocus disabled={pending} />
         </Field>
       )}
       {children}

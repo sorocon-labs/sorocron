@@ -4,6 +4,7 @@ import { Icon } from "../components/Icon";
 import { JobTable } from "../components/JobTable";
 import { Button, Card, Empty, PageHeader, Segmented, Skeleton, Stat } from "../components/ui";
 import { Link, navigate, useRoute } from "../router";
+import { useAllJobs } from "../state/jobs";
 import { useNow, useRegistry } from "../state/registry";
 import { useWallet } from "../state/wallet";
 import { downloadCsv, jobsToCsv } from "./jobsCsv";
@@ -146,7 +147,7 @@ function JobBrowser({
 }
 
 export function Jobs() {
-  const { jobs, loading } = useRegistry();
+  const { jobs, loading } = useAllJobs();
   return (
     <>
       <PageHeader
@@ -165,12 +166,13 @@ export function Jobs() {
 }
 
 export function MyJobs() {
-  const { jobs, loading, handovers } = useRegistry();
+  const { myJobs, incomingJobs, loading, handovers } = useRegistry();
   const { account, promptConnect } = useWallet();
   const now = useNow();
-  const mine = jobs.filter((j) => j.owner === account);
+  // Loaded with `jobs_by_owner`, so this page doesn't need every job (#335).
+  const mine = myJobs.filter((j) => j.owner === account);
   // Jobs other owners are handing to this account (v5).
-  const incoming = jobs.filter((j) => j.owner !== account && account !== undefined && handovers?.get(j.id) === account);
+  const incoming = incomingJobs.filter((j) => j.owner !== account && account !== undefined && handovers?.get(j.id) === account);
   const escrow = mine.reduce((sum, j) => sum + j.balance, 0n);
   const attention = mine.filter((j) => MATCH.attention(jobStatus(j, now))).length;
   const newJob = (
