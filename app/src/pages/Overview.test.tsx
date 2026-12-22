@@ -50,6 +50,9 @@ beforeEach(() => {
   state.account = undefined;
   state.registry = {
     jobs: Object.values(BY_STATUS),
+    // The page reads jobs through useAllJobs, which asks for the full list (#335).
+    allJobsLoaded: true,
+    watchAllJobs: () => () => {},
     config,
     version: 6,
     loading: false,
@@ -68,14 +71,15 @@ describe("Overview page", () => {
     expect(screen.getByRole("heading", { name: "Registry" })).toBeTruthy();
     expect(screen.getByText("Running")).toBeTruthy();
     expect(screen.getByText("v6")).toBeTruthy();
-    expect(screen.getByText("Minimum stake").parentElement?.textContent).toContain("1 XLM");
+    expect(screen.getByText("Minimum stake").parentElement?.textContent).toContain("10 XLM"); // 100_000_000 stroops
     expect(screen.getByRole("link", { name: /#1/ })).toBeTruthy();
   });
 
   it("shows a loading summary while registry fixtures are pending", () => {
-    state.registry = { jobs: [], config: undefined, loading: true };
+    state.registry = { jobs: [], config: undefined, loading: true, allJobsLoaded: false, watchAllJobs: () => () => {} };
     render(<Overview />);
     expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(4);
-    expect(screen.getByText("Nothing scheduled")).toBeTruthy();
+    // While loading, the job list shows a skeleton rather than the empty state.
+    expect(screen.queryByText("Nothing scheduled")).toBeNull();
   });
 });
