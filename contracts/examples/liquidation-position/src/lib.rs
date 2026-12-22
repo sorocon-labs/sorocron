@@ -458,6 +458,36 @@ mod test {
     }
 
     #[test]
+    fn readme_snippet_compiles_and_schedules_liquidation() {
+        let h = Harness::new();
+        let oracle = MockOracleClient::new(&h.env, &h.env.register(MockOracle, ()));
+        let position_id = h.env.register(
+            LiquidationPosition,
+            (
+                oracle.address.clone(),
+                Asset::Other(Symbol::new(&h.env, "XLM")),
+                Asset::Other(Symbol::new(&h.env, "USDC")),
+                600u64,
+                8000u32,
+            ),
+        );
+        let position = LiquidationPositionClient::new(&h.env, &position_id);
+        position.open(&h.owner, &1_000_000_000, &500_000_000);
+
+        let mut p = h.params(&position_id, "liquidate", vec![&h.env], 60);
+        p.resolver = Some(position_id);
+        let job = h.create(&p);
+
+        assert!(!h.is_due(job));
+        let now = h.env.ledger().timestamp();
+        oracle.set(&Symbol::new(&h.env, "XLM"), &(ONE / 2), &now);
+        oracle.set(&Symbol::new(&h.env, "USDC"), &ONE, &now);
+        assert!(h.is_due(job));
+        h.run(job);
+        assert!(position.position().unwrap().liquidated);
+    }
+
+    #[test]
     fn open_emits_position_opened_event() {
         let h = Harness::new();
         let (_, position) = setup(&h);
