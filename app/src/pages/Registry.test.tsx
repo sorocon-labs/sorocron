@@ -116,7 +116,7 @@ describe("Contracts (#332)", () => {
     };
     render(<Registry />);
 
-    expect(screen.getByText("Paused")).toBeTruthy();
+    expect(screen.getByText("Paused", { selector: ".badge" })).toBeTruthy();
     expect(screen.getByText("Announced upgrade").parentElement?.textContent).toMatch(/aabbcc, from/);
     expect(screen.getByText("Upgrade delay").parentElement?.textContent).toContain("1h");
   });

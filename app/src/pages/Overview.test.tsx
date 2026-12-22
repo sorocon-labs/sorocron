@@ -18,9 +18,10 @@ vi.mock("../state/registry", async () => {
     useNow: () => NOW,
   };
 });
-vi.mock("../state/network", async () => {
+vi.mock("../state/network", async (importOriginal) => {
   const { TESTNET } = await import("@sorocron/sdk");
-  return { useNetwork: () => ({ network: TESTNET }) };
+  const actual = await importOriginal<typeof import("../state/network")>();
+  return { ...actual, useNetwork: () => ({ network: TESTNET }) };
 });
 vi.mock("../state/wallet", () => ({
   useWallet: () => ({ account: state.account, promptConnect: vi.fn() }),
