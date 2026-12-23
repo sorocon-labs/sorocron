@@ -85,6 +85,8 @@ jobs:
     name: Contract test coverage
     runs-on: ubuntu-latest
     env:
+      # Registry production-source coverage is 98.66%; keep a 1-point margin.
+      REGISTRY_MIN_LINE_COVERAGE: "97.66"
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
     steps:
       - uses: actions/checkout@v7
@@ -126,6 +128,13 @@ jobs:
         with:
           name: coverage-badge
           path: coverage.json
+      - name: Enforce registry line coverage threshold
+        run: |
+          ignore='(^|/)(test[^/]*|proptests|invariants)\.rs$|contracts/(testkit|bench)/'
+          echo "Registry line coverage must be at least ${REGISTRY_MIN_LINE_COVERAGE}%"
+          cargo llvm-cov report --package sorocron-registry \
+            --ignore-filename-regex "$ignore" --summary-only \
+            --fail-under-lines "$REGISTRY_MIN_LINE_COVERAGE"
       # Optional: also send the report to Codecov when a CODECOV_TOKEN
       # secret is set; without one the upload is skipped.
       - uses: codecov/codecov-action@v7
