@@ -8,7 +8,7 @@
 
 use soroban_sdk::{Address, Env, Vec};
 
-use crate::types::{Config, DataKey, Job, JobSpec, JobState, Keeper, KeeperRecent, PendingUpgrade};
+use crate::types::{AutoFunding, Config, DataKey, Job, JobSpec, JobState, Keeper, KeeperRecent, PendingUpgrade};
 
 const DAY_IN_LEDGERS: u32 = 17_280;
 
@@ -199,6 +199,19 @@ pub fn remove_job(env: &Env, id: u64) {
     env.storage().persistent().remove(&DataKey::Job(id));
     env.storage().persistent().remove(&DataKey::JobState(id));
     remove_pending_owner(env, id);
+    remove_auto_funding(env, id);
+}
+
+pub fn get_auto_funding(env: &Env, id: u64) -> Option<AutoFunding> {
+    get_persistent(env, &DataKey::AutoFunding(id))
+}
+
+pub fn set_auto_funding(env: &Env, id: u64, policy: &AutoFunding) {
+    set_persistent(env, &DataKey::AutoFunding(id), policy);
+}
+
+pub fn remove_auto_funding(env: &Env, id: u64) {
+    env.storage().persistent().remove(&DataKey::AutoFunding(id));
 }
 
 pub fn get_pending_owner(env: &Env, id: u64) -> Option<Address> {

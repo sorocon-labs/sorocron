@@ -37,7 +37,7 @@ mod types;
 pub use errors::Error;
 pub use schedule::{first_calendar_run, next_run_after, ramped_fee, smooth, split_fee};
 pub use types::{
-    Config, Job, JobParams, JobSpec, JobState, JobUpdate, Keeper, KeeperStats, PendingUpgrade,
+    AutoFunding, Config, Job, JobParams, JobSpec, JobState, JobUpdate, Keeper, KeeperStats, PendingUpgrade,
     Schedule,
 };
 
@@ -288,6 +288,34 @@ impl SoroCron {
         }
         .publish(&env);
         Ok(state.balance)
+    }
+
+    /// Configures owner-approved fee-token auto-funding. When a run would leave
+    /// the job with fewer than `below_runs` funded runs, the registry attempts
+    /// to pull `amount` from the owner's SEP-41 allowance. A failed pull emits
+    /// `JobAutoFundFailed` and never reverts the run that triggered it.
+    pub fn set_auto_funding(
+        env: Env,
+        job_id: u64,
+        amount: i128,
+        below_runs: u32,
+    ) -> Result<(), Error> {
+        let spec = storage::get_spec(&env, job_id).ok_or(Error::JobNotFound)?;
+        spec.owner.require_auth();
+        if amount == 0 && below_runs == 0 {
+            storage::remove_auto_funding(&env, job_id);
+            return Ok(());
+        }
+        if amount <= 0 || below_runs == 0 {
+            return Err(Error::InvalidSetting);
+        }
+        storage::set_auto_funding(&env, job_id, &AutoFunding { amount, below_runs });
+        Ok(())
+    }
+
+    /// Returns the configured auto-funding policy, if any.
+    pub fn get_auto_funding(env: Env, job_id: u64) -> Option<AutoFunding> {
+        storage::get_auto_funding(&env, job_id)
     }
 
     /// Deletes a job and refunds its remaining balance to the owner.
@@ -1322,6 +1350,39 @@ fn run_job(
     state.runs = state.runs.saturating_add(1);
     state.leader_runs = leader_runs;
     state.balance -= fee;
+    if let Some(policy) = storage::get_auto_funding(env, job_id) {
+        let threshold = spec
+            .fee_per_run
+            .checked_mul(i128::from(policy.below_runs))
+            .unwrap_or(i128::MAX);
+        if state.balance < threshold {
+            let token = token::Client::new(env, &config.fee_token);
+            let me = env.current_contract_address();
+            let pulled = token
+                .try_transfer_from(&me, &spec.owner, &me, &policy.amount)
+                .ok()
+                .and_then(|result| result.ok())
+                .is_some();
+            if pulled {
+                state.balance += policy.amount;
+                events::JobAutoFunded {
+                    job_id,
+                    owner: spec.owner.clone(),
+                    amount: policy.amount,
+                    balance: state.balance,
+                }
+                .publish(env);
+            } else {
+                events::JobAutoFundFailed {
+                    job_id,
+                    owner: spec.owner.clone(),
+                    amount: policy.amount,
+                    balance: state.balance,
+                }
+                .publish(env);
+            }
+        }
+    }
     state.next_run = next_run_after(state.next_run, spec.interval, now);
     if success {
         state.failures = 0;

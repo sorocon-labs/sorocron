@@ -24,7 +24,7 @@ import {
   type RegistryEvent,
 } from "./events.js";
 import { decodeTtlExtended, type TtlExtendedEvent } from "./ttlEvents.js";
-import type { Config, Job, JobParams, JobState, JobUpdate, Keeper, KeeperStats, Limits, PendingUpgrade } from "./types.js";
+import type { AutoFunding, Config, Job, JobParams, JobState, JobUpdate, Keeper, KeeperStats, Limits, PendingUpgrade } from "./types.js";
 import { suggestFee, type FeeSuggestion, type JobCall, type SuggestFeeOptions } from "./fees.js";
 
 export interface ConnectOptions {
@@ -599,6 +599,19 @@ export class SoroCron {
 
   fundJob(jobId: bigint, amount: bigint): Promise<Sent<bigint>> {
     return this.send("fund_job", { from: this.publicKey, job_id: jobId, amount });
+  }
+
+  /**
+   * Pull `amount` from this job owner's approved SEP-41 allowance when the
+   * balance falls below `belowRuns` fees. Pass zero for both values to clear
+   * the policy; a failed pull never reverts the run that triggered it.
+   */
+  setAutoFunding(jobId: bigint, amount: bigint, belowRuns: number): Promise<Sent<void>> {
+    return this.send("set_auto_funding", { job_id: jobId, amount, below_runs: belowRuns });
+  }
+
+  getAutoFunding(jobId: bigint): Promise<AutoFunding | null> {
+    return this.read("get_auto_funding", { job_id: jobId });
   }
 
   setJobActive(jobId: bigint, active: boolean): Promise<Sent<void>> {

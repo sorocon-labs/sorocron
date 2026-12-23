@@ -85,6 +85,26 @@ pub struct JobExhausted {
 
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct JobAutoFunded {
+    #[topic]
+    pub job_id: u64,
+    pub owner: Address,
+    pub amount: i128,
+    pub balance: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct JobAutoFundFailed {
+    #[topic]
+    pub job_id: u64,
+    pub owner: Address,
+    pub amount: i128,
+    pub balance: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct JobCancelled {
     #[topic]
     pub job_id: u64,

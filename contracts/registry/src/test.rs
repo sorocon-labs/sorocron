@@ -548,6 +548,20 @@ fn execute_stops_when_balance_runs_out_and_resumes_after_funding() {
 }
 
 #[test]
+fn auto_funding_pulls_allowance_before_a_run_exhausts_the_job() {
+    let s = setup();
+    let id = s.cron.create_job(&s.owner, &params(&s), &FEE);
+    s.token
+        .approve(&s.owner, &s.cron.address, &FEE, &1_000_000);
+    s.cron.set_auto_funding(&id, &FEE, &1);
+
+    s.cron.execute(&s.keeper, &id);
+
+    assert_eq!(s.cron.get_job(&id).unwrap().balance, FEE);
+    assert_eq!(s.token.balance(&s.cron.address), FEE * 2);
+}
+
+#[test]
 fn execute_requires_registered_staked_keeper() {
     let s = setup();
     let id = s.cron.create_job(&s.owner, &params(&s), &100);

@@ -102,6 +102,11 @@ export interface JobState {
   leader_runs: number;
 }
 
+export interface AutoFunding {
+  amount: bigint;
+  below_runs: number;
+}
+
 export interface Keeper {
   stake: bigint;
   unbonding_at?: bigint | null;
