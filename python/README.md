@@ -12,6 +12,7 @@ pip install -e '.[test]'
 
 ```python
 from sorocron import SoroCron, Network, schedule, SoroCronError
+from stellar_sdk import scval
 
 cron = SoroCron(
     rpc_url="https://soroban-testnet.stellar.org",
@@ -22,8 +23,8 @@ cron = SoroCron(
 
 job_id = cron.create(
     target="C...",
-    function="ping",
-    args=[],
+    function="increment",
+    args=[scval.to_uint32(1)],
     schedule=schedule.interval(3600),
     fee_per_run=5_000_000,
     deposit=50_000_000,
@@ -32,6 +33,7 @@ cron.fund(job_id, 10_000_000)
 print(cron.get_job(job_id), cron.is_due(job_id))
 ```
 
-All amounts are integer stroops. Reads can be used without a secret key;
+`args` are `stellar_sdk.scval` values, encoded as the target's own function
+expects. All amounts are integer stroops. Reads can be used without a secret key;
 writes require one. Contract error codes become `SoroCronError` with both the
 stable numeric code and the named registry error.

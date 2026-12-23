@@ -11,12 +11,10 @@ concurrency:
 
 jobs:
   python-client:
-    name: Python client (local Soroban)
+    name: Python client
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Start local network
-        run: docker run -d --name stellar -p 8000:8000 stellar/quickstart:latest --local
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -213,6 +211,11 @@ jobs:
           npm run -s cli -w sorocron-keeper-bot -- registry
           npm run -s cli -w sorocron-keeper-bot -- jobs list
           npm run -s cli -w sorocron-keeper-bot -- keeper status
+      - name: Python client creates, funds, reads and cancels a job
+        run: |
+          python3 -m venv "$RUNNER_TEMP/py"
+          "$RUNNER_TEMP/py/bin/pip" install -q -e 'python[test]'
+          SOROCRON_DEPLOYMENT="$PWD/deployments/local.json" "$RUNNER_TEMP/py/bin/pytest" -q python/tests/test_live.py
       - name: Keeper runs the counter job again once it's due
         run: |
           sleep 35

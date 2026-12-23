@@ -187,7 +187,7 @@ export function MyJobs() {
     }
     Promise.all(mine.map(async (job) => {
       try {
-        const suggestion = await cachedFeeSuggestion(cron, job.target, job.function, job.args);
+        const suggestion = await cachedFeeSuggestion(cron, job);
         return job.fee_per_run < suggestion.breakEvenStroops ? job.id.toString() : undefined;
       } catch {
         return undefined;

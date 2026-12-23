@@ -18,7 +18,6 @@ import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command } from "commander";
-import type { xdr } from "@stellar/stellar-sdk";
 import {
   SoroCron,
   SoroCronError,
@@ -106,6 +105,17 @@ function interruptible() {
 
 const jobs = program.command("jobs").description("Create, inspect and manage jobs");
 
+/** What running `job` costs a keeper now, or `undefined` when it can't be estimated. */
+async function estimateFee(cron: SoroCron, job: Job) {
+  try {
+    // `job.args` are decoded; simulate the call exactly as stored.
+    const args = await cron.getJobArgs(job.id);
+    return args && (await cron.suggestFee({ target: job.target, function: job.function, args }));
+  } catch {
+    return undefined;
+  }
+}
+
 jobs
   .command("list")
   .description("List live jobs")
@@ -170,7 +180,7 @@ jobs
         ["Keepers", job.keepers?.length ? job.keepers.join(", ") : "any staked keeper"],
       ]),
     );
-    const suggestion = await cron.suggestFee({ target: job.target, function: job.function, args: job.args as xdr.ScVal[] }).catch(() => undefined);
+    const suggestion = await estimateFee(cron, job);
     if (suggestion && job.fee_per_run < suggestion.breakEvenStroops) {
       console.log(`Warning: job #${id} is underpriced (${xlm(job.fee_per_run)} per run; keeper break-even is ~${xlm(suggestion.breakEvenStroops)}). Suggested fee: ${xlm(suggestion.suggestedStroops)}.`);
     }
@@ -379,6 +389,8 @@ jobs
     const watch = new OwnerWatch({ minRuns: BigInt(o.minRuns), endsWithin: parseDuration(o.endsWithin) });
     if (!url) console.error("No --webhook or ALERT_WEBHOOK_URL: alerts are only printed.");
     const { stopped, sleep } = interruptible();
+    // Jobs already reported as underpriced, so each is reported once until its fee covers the cost again.
+    const underpriced = new Set<bigint>();
     do {
       try {
         const list = await cron.jobsOf(owner);
@@ -387,8 +399,11 @@ jobs
           await alerts.notify(alert, `${alert.kind}:${alert.details?.job}`);
         }
         for (const job of list) {
-          const suggestion = await cron.suggestFee({ target: job.target, function: job.function, args: job.args as xdr.ScVal[] }).catch(() => undefined);
-          if (suggestion && job.fee_per_run < suggestion.breakEvenStroops) {
+          const suggestion = await estimateFee(cron, job);
+          if (!suggestion) continue;
+          if (job.fee_per_run >= suggestion.breakEvenStroops) underpriced.delete(job.id);
+          else if (!underpriced.has(job.id)) {
+            underpriced.add(job.id);
             const alert = {
               kind: "job_underpriced" as const,
               severity: "warning" as const,

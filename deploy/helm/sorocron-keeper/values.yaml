@@ -51,7 +51,7 @@ networkPolicy:
   # Additional egress ports, for example [{ port: 8000, protocol: TCP }]
   egress:
     extraPorts: []
-    # CIDRs for self-hosted RPC or webhook endpoints on extraPorts.
+    # CIDRs extraPorts may reach, for a self-hosted RPC or webhook; empty allows any address.
     cidrs: []
   ingress:
     # Optional selectors restricting metrics scrapes. Empty allows all namespaces/pods.

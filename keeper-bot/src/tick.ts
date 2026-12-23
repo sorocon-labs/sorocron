@@ -216,8 +216,9 @@ export async function tick(deps: TickDeps, now: bigint): Promise<TickSummary> {
         const subsidy = deps.rentSubsidy;
         const loss = cost - earned;
         const available = subsidy && now - subsidy.lastAt >= subsidy.intervalSeconds;
-        if (subsidy && available && loss <= subsidy.maxStroops) {
-          subsidy.lastAt = now;
+        if (subsidy && subsidy.maxStroops > 0n && available && loss <= subsidy.maxStroops) {
+          // A dry run sends nothing, so it doesn't use up the allowance.
+          if (!deps.dryRun) subsidy.lastAt = now;
           deps.log(`${runLabel}: accepting ${loss} stroops of periodic registry TTL rent`);
         } else {
           refusal = `unprofitable (earns ${earned}, costs ~${cost} stroops)`;

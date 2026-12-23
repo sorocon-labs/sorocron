@@ -71,6 +71,46 @@ afterEach(() => {
   window.location.hash = "";
 });
 
+describe("fee below a keeper's cost (#153)", () => {
+  const STORED = [{ stored: true }];
+  const suggestFee = vi.fn(async () => ({ breakEvenStroops: 2_000_000n, suggestedStroops: 3_000_000n }));
+  const updateJob = vi.fn(async (_id: bigint, _update: Record<string, unknown>) => ({ hash: "h1", result: undefined }));
+  const priced = () => Object.assign(cron, { suggestFee, updateJob, getJobArgs: vi.fn(async () => STORED) });
+
+  it("raises the fee in one step, sending the call as stored and every other setting unchanged", async () => {
+    priced();
+    const shown = job(2, { fee_per_run: 1_000_000n, max_fee_per_run: 2_000_000n, max_runs: 7 });
+    await open(shown, OWNER);
+    expect(suggestFee).toHaveBeenCalledWith({ target: shown.target, function: shown.function, args: STORED });
+
+    click("Update fee to 0.3 XLM");
+    await confirm("Update fee");
+    expect(updateJob).toHaveBeenCalledWith(2n, {
+      function: shown.function,
+      args: STORED,
+      interval: shown.interval,
+      schedule: shown.schedule,
+      fee_per_run: 3_000_000n,
+      // The old ceiling is below the new base fee.
+      max_fee_per_run: 3_000_000n,
+      max_runs: 7,
+      end_at: shown.end_at,
+      resolver: shown.resolver,
+      keepers: shown.keepers,
+      after: shown.after,
+    });
+  });
+
+  it("says nothing when the fee covers the cost, or to anyone but the owner", async () => {
+    priced();
+    await open(job(2, { fee_per_run: 2_000_000n }), OWNER);
+    expect(screen.queryByText(/below the current keeper break-even/)).toBeNull();
+    cleanup();
+    await open(job(2, { fee_per_run: 1_000_000n }), OTHER);
+    expect(screen.queryByText(/below the current keeper break-even/)).toBeNull();
+  });
+});
+
 describe("Job page states (#420)", () => {
   it("shows an active job's next run, funding and upcoming runs", async () => {
     await open(job(2, { next_run: NOW + 600n, runs: 4 }));

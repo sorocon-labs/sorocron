@@ -32,8 +32,8 @@ The TypeScript keeper, the CLI and the deploy and demo scripts read environment 
 | `INCLUSION_FEE` | off | Rust only | A fixed inclusion fee bid in stroops instead of `FEE_PERCENTILE`; at most `MAX_INCLUSION_FEE` |
 | `RESYNC_EVERY_TICKS` | `360` | no | Reload every job from scratch, as a safety net for the event index |
 | `MAX_RESTORE_FEE_STROOPS` | off | yes | Restore a target's archived state when it costs at most this |
-| `MAX_RENT_SUBSIDY_STROOPS` | `2000000000` | yes | Maximum one-off loss accepted for the registry's periodic TTL rent |
-| `RENT_SUBSIDY_INTERVAL_SECONDS` | `86400` | yes | Minimum time between TTL rent subsidies |
+| `MAX_RENT_SUBSIDY_STROOPS` | `20000000` | no | Largest loss accepted, once per interval, for the registry's periodic TTL rent (2 XLM); `0` never accepts a loss |
+| `RENT_SUBSIDY_INTERVAL_SECONDS` | `86400` | no | Minimum time between TTL rent subsidies |
 | `TOPUP_STAKE_TO_XLM` | off | yes | Stake up to this whenever the keeper holds less |
 
 ## Monitoring and alerts

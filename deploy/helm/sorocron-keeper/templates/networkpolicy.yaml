@@ -12,29 +12,35 @@ spec:
       app.kubernetes.io/instance: {{ .Release.Name }}
   policyTypes: [Ingress, Egress]
   ingress:
-    - from:
+    - ports:
+        - { port: {{ .Values.metrics.port }}, protocol: TCP }
+      from:
         - namespaceSelector:
-            matchLabels:
-{{ toYaml .Values.networkPolicy.ingress.namespaceSelector | nindent 14 }}
+            {{- with .Values.networkPolicy.ingress.namespaceSelector }}
+            matchLabels: {{- toYaml . | nindent 14 }}
+            {{- else }} {}
+            {{- end }}
+          {{- with .Values.networkPolicy.ingress.podSelector }}
           podSelector:
-            matchLabels:
-{{ toYaml .Values.networkPolicy.ingress.podSelector | nindent 14 }}
-      ports:
-        - { name: metrics, port: {{ .Values.metrics.port }}, protocol: TCP }
+            matchLabels: {{- toYaml . | nindent 14 }}
+          {{- end }}
   egress:
     - ports:
         - { port: 53, protocol: UDP }
         - { port: 53, protocol: TCP }
         - { port: 443, protocol: TCP }
-        {{- range .Values.networkPolicy.egress.extraPorts }}
+    {{- with .Values.networkPolicy.egress }}
+    {{- if .extraPorts }}
+    - ports:
+        {{- range .extraPorts }}
         - { port: {{ .port }}, protocol: {{ .protocol | default "TCP" }} }
         {{- end }}
-    {{- range .Values.networkPolicy.egress.cidrs }}
-    - to:
+      {{- with .cidrs }}
+      to:
+        {{- range . }}
         - ipBlock: { cidr: {{ . | quote }} }
-      ports:
-        {{- range $.Values.networkPolicy.egress.extraPorts }}
-        - { port: {{ .port }}, protocol: {{ .protocol | default "TCP" }} }
         {{- end }}
+      {{- end }}
+    {{- end }}
     {{- end }}
 {{- end }}

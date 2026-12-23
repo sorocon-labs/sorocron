@@ -50,7 +50,7 @@ export function Keeper() {
       const candidates = await Promise.all(
         [...pending].map(async ([address, withdrawableAt]) => {
           const record = await cron.getKeeper(address);
-          return record && record.unbonding_at !== undefined && record.unbonding_at <= withdrawableAt
+          return record?.unbonding_at != null && record.unbonding_at <= withdrawableAt
             ? { address, withdrawableAt }
             : undefined;
         }),

@@ -109,8 +109,7 @@ spec:
   ingress:
     - ports:
         - { port: 9464, protocol: TCP }
-      # Replace with your Prometheus namespace/pod labels in production.
-      from: [{}]
+      # Add `from` with your Prometheus namespace/pod labels in production.
   egress:
     - ports:
         - { port: 53, protocol: UDP }
