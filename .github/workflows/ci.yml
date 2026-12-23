@@ -286,6 +286,8 @@ jobs:
         with:
           tool: mdbook
       - run: node scripts/prepare-book.mjs
+      # prepare-book generates the SDK and React API reference with TypeDoc;
+      # fail the docs job if the public declarations no longer document.
       # Links between repository files, checked offline (no network), after
       # prepare-book.mjs has rewritten them for the site in book/src.
       # book/SUMMARY.md points at book/src paths, which are checked there.

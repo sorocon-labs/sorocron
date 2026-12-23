@@ -31,6 +31,8 @@ pub enum Error {
     TooManyContracts = 2,
     /// The same contract address appears more than once in `extend_many`.
     DuplicateContract = 3,
+    /// `contracts` passed to `extend_many` is empty.
+    EmptyContracts = 4,
 }
 
 /// A request to extend a contract's instance and code TTL.
@@ -78,6 +80,9 @@ impl TtlGuardian {
         threshold: u32,
         extend_to: u32,
     ) -> Result<Vec<u32>, Error> {
+        if contracts.is_empty() {
+            return Err(Error::EmptyContracts);
+        }
         if contracts.len() > MAX_EXTEND_MANY {
             return Err(Error::TooManyContracts);
         }
@@ -241,6 +246,18 @@ mod test {
         assert_eq!(
             guardian.try_extend_many(&contracts, &1_000, &1_000),
             Err(Ok(Error::TooManyContracts))
+        );
+    }
+
+    #[test]
+    fn extend_many_rejects_empty_contracts() {
+        let env = Env::default();
+        let guardian = TtlGuardianClient::new(&env, &env.register(TtlGuardian, ()));
+        let contracts = soroban_sdk::Vec::new(&env);
+
+        assert_eq!(
+            guardian.try_extend_many(&contracts, &1_000, &1_000),
+            Err(Ok(Error::EmptyContracts))
         );
     }
 
