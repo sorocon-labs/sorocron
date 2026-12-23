@@ -233,7 +233,7 @@ export function MyJobs() {
             title="Connect a wallet to see your jobs"
             action={
               <Button variant="primary" onClick={promptConnect}>
-                Connect Freighter
+                Connect wallet
               </Button>
             }
           >

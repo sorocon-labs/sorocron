@@ -33,39 +33,10 @@ pub fn calendar_period(schedule: &Schedule) -> Option<u64> {
     }
 }
 
-/// Next monthly run strictly after `now`, given a run scheduled at
-/// `scheduled` on `(day, hour, minute)`. Advances month by month from
-/// `scheduled`'s month until the run is after `now`, so a job that is a
-/// whole month late skips the missed month rather than firing twice.
-/// Saturates at `u64::MAX`.
+/// Next monthly run strictly after both `scheduled` and `now`, so a job that
+/// is months late skips the missed runs. Saturates at `u64::MAX`.
 pub fn next_monthly_run_after(day: u32, hour: u32, minute: u32, scheduled: u64, now: u64) -> u64 {
-    let target_tod = hour as u64 * 3_600 + minute as u64 * 60;
-    let (scheduled_year, scheduled_month, _) = civil_from_days((scheduled / DAY) as i64);
-    let (year, month) = next_month(scheduled_year, scheduled_month);
-    let run = monthly_date_timestamp(day, target_tod, year, month);
-    if run > now || run == u64::MAX {
-        return run;
-    }
-    let (now_year, now_month, _) = civil_from_days((now / DAY) as i64);
-    let run = monthly_date_timestamp(day, target_tod, now_year, now_month);
-    if run > now || run == u64::MAX {
-        run
-    } else {
-        let (year, month) = next_month(now_year, now_month);
-        monthly_date_timestamp(day, target_tod, year, month)
-    }
-}
-
-fn next_month(year: i64, month: u32) -> (i64, u32) {
-    if month == 12 {
-        (year + 1, 1)
-    } else {
-        (year, month + 1)
-    }
-}
-
-fn monthly_date_timestamp(day: u32, time: u64, year: i64, month: u32) -> u64 {
-    monthly_timestamp(year, month, day.min(days_in_month(year, month)), time)
+    first_monthly_run(day, hour, minute, scheduled.max(now).saturating_add(1))
 }
 
 /// Position of the calendar's time within its period, in seconds from the
@@ -85,28 +56,35 @@ fn calendar_offset(schedule: &Schedule) -> u64 {
     }
 }
 
-/// First time at or after `from` on `day` (clamped to the month's last day)
-/// at `hour:minute` UTC, monthly.
-fn first_monthly_run(day: u32, hour: u32, minute: u32, from: u64) -> u64 {
-    let from_days = (from / DAY) as i64;
-    let (year, month, _) = civil_from_days(from_days);
-    let target_tod = hour as u64 * 3_600 + minute as u64 * 60;
+/// Days from 0000-03-01 to 1970-01-01. Counting years from March puts the
+/// leap day last, so month lengths follow one formula.
+const EPOCH_DAY: u64 = 719_468;
 
-    let this_day = day.min(days_in_month(year, month));
-    let this_run = monthly_timestamp(year, month, this_day, target_tod);
-    if this_run >= from {
-        return this_run;
-    }
-
-    let (ny, nm) = next_month(year, month);
-    monthly_date_timestamp(day, target_tod, ny, nm)
+/// Days from 0000-03-01 to the first of `month`, counted in months since then.
+fn month_start(month: u64) -> u64 {
+    let year = month / 12;
+    365 * year + year / 4 - year / 100 + year / 400 + (153 * (month % 12) + 2) / 5
 }
 
-fn monthly_timestamp(year: i64, month: u32, day: u32, time: u64) -> u64 {
-    (days_from_civil(year, month, day) as u64)
-        .checked_mul(DAY)
-        .and_then(|v| v.checked_add(time))
-        .unwrap_or(u64::MAX)
+/// First time at or after `from` on `day` (the month's last day when it's
+/// shorter) at `hour:minute` UTC. Saturates at `u64::MAX`.
+fn first_monthly_run(day: u32, hour: u32, minute: u32, from: u64) -> u64 {
+    let time = hour as u64 * 3_600 + minute as u64 * 60;
+    // 4,800 months take 146,097 days. The estimate is at most one month off,
+    // so start one month before it and walk forward.
+    let mut month = (from / DAY + EPOCH_DAY) * 4_800 / 146_097 - 1;
+    loop {
+        let start = month_start(month);
+        month += 1;
+        let last = month_start(month) - 1;
+        // `None` for a month before 1970.
+        if let Some(days) = (start + day as u64 - 1).min(last).checked_sub(EPOCH_DAY) {
+            let run = days.saturating_mul(DAY).saturating_add(time);
+            if run >= from {
+                return run;
+            }
+        }
+    }
 }
 
 /// The first time at or after `from` that matches a calendar schedule.
@@ -196,47 +174,4 @@ pub fn unbonding_release(now: u64, period: u64, epoch: u64) -> u64 {
         Some(epochs) => epochs.saturating_add(1).saturating_mul(epoch),
     };
     start.saturating_add(period)
-}
-
-/// Days since 1970-01-01 for a civil date (year, month 1-12, day 1-31).
-/// Howard Hinnant's algorithm; valid for all years, no allocations.
-fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
-    let y = year - if month <= 2 { 1 } else { 0 };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400; // [0, 399]
-    let m = month as i64;
-    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + day as i64 - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
-}
-
-/// Inverse of `days_from_civil`: (year, month 1-12, day 1-31).
-fn civil_from_days(days: i64) -> (i64, u32, u32) {
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = z - era * 146_097; // [0, 146096]
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = mp + if mp < 10 { 3 } else { -9 };
-    (y + if m <= 2 { 1 } else { 0 }, m as u32, d as u32)
-}
-
-/// Number of days in `month` (1-12) of `year`, Gregorian leap rules.
-fn days_in_month(year: i64, month: u32) -> u32 {
-    match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 => {
-            let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
-            if leap {
-                29
-            } else {
-                28
-            }
-        }
-        _ => 0,
-    }
 }

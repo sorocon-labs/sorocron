@@ -5,7 +5,7 @@ All notable changes to SoroCron are documented here. The format follows [Keep a 
 ## [Unreleased]
 
 ### Added
-- **Dashboard: connect with xBull, Albedo or Lobstr as well as Freighter**, through Stellar Wallets Kit.
+- **Dashboard: connect with xBull, Albedo, Lobstr and other Stellar wallets** as well as Freighter, through Stellar Wallets Kit. The picker lists Freighter under its new name, Varial.
 - **Example documentation check.** CI reports examples that lack a README or a link in the examples index. ([#350](https://github.com/sorocon-labs/sorocron/issues/350))
 - **`sorocron registry` shows the executor, tokens and limits.** The text output and `--json` now include the executor, the fee token, the stake token and the registry's caps from `limits()` (batch size, keepers per job, page size; the full `limits` object in JSON). Registries before interface v6 have no `limits()` and show "not reported" (`limits: null` in JSON). ([#405](https://github.com/sorocon-labs/sorocron/issues/405))
 - **`dueJobs(start, limit)` and `allDueJobs()` in the SDK** read the registry's `due_jobs` view, so scripts can find the jobs due now without reading every job. `allDueJobs` pages up to `jobCount()`. ([#383](https://github.com/sorocon-labs/sorocron/issues/383))

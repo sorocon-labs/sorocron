@@ -35,7 +35,7 @@ SoroCron replaces those servers with an open network:
 | 🚨 **Safe administration** | Emergency pause that never blocks exits; two-step admin handover; upgrades announced on-chain and delayed until keepers can unbond and leave |
 | 🤖 **Keepers in TypeScript and Rust** | Event-indexed job tracking, channel accounts, fee bidding, webhook alerts and Prometheus metrics; Docker, systemd, Kubernetes and Helm ([guide](docs/guides/keeper-deployment.md)) |
 | ⌨️ **CLI** | Create and manage jobs, stake and check keeper status from the terminal ([`keeper-bot`](keeper-bot/README.md)) |
-| 🖥️ **Web dashboard** | Browse jobs, schedule and manage your own with Freighter, xBull, Albedo or Lobstr, stake as a keeper ([`app/`](app)) |
+| 🖥️ **Web dashboard** | Browse jobs, schedule and manage your own with Varial (formerly Freighter), xBull, Albedo, Lobstr or another Stellar wallet, stake as a keeper ([`app/`](app)) |
 | 🧰 **TypeScript SDK and React hooks** | Typed client, schedule and argument builders, readable errors, event reading ([`@sorocron/sdk`](packages/sdk), [`@sorocron/react`](packages/react)) |
 | 📚 **Docs, tutorials and examples** | A [documentation site](https://sorocon-labs.github.io/sorocron/docs/), DCA and limit-order tutorials, and 14 example contracts ([`contracts/examples`](contracts/examples)) |
 
@@ -139,7 +139,7 @@ npm run cli -- jobs watch 0            # follow a job's runs live
 npm run cli -- --json jobs list        # JSON for scripts
 ```
 
-Run the web dashboard (reads the testnet registry; connect [Freighter](https://www.freighter.app) on Testnet to sign):
+Run the web dashboard (reads the testnet registry; connect a wallet such as [Varial, formerly Freighter](https://varialwallet.com), on Testnet to sign):
 
 ```bash
 npm run dev   # http://localhost:5173

@@ -27,7 +27,7 @@ export function ConnectModal({ open, onClose }: { open: boolean; onClose: () => 
       locked={busy}
       size="sm"
       title="Connect a wallet"
-      description="SoroCron uses Stellar Wallets Kit to sign transactions. Choose Freighter, xBull, Albedo or Lobstr. Your keys never leave your wallet."
+      description="SoroCron uses Stellar Wallets Kit to sign transactions. Choose Varial (formerly Freighter), xBull, Albedo, Lobstr or another Stellar wallet. Your keys never leave your wallet."
       footer={
         <Button
           variant="primary"

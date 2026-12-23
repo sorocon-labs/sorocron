@@ -2,7 +2,7 @@
 
 Label: `module:app`
 
-The web dashboard: browse jobs, schedule and manage your own with [Freighter](https://www.freighter.app), xBull, Albedo or Lobstr, and stake as a keeper.
+The web dashboard: browse jobs, schedule and manage your own with [Varial, formerly Freighter](https://varialwallet.com), xBull, Albedo or Lobstr, and stake as a keeper.
 
 ## Paths
 

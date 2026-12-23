@@ -10,7 +10,7 @@ pub struct Config {
     // May be the same as `fee_token`.
     pub stake_token: Address,
     pub min_stake: i128,
-    /// Seconds between `begin_unbonding` (or the end of its epoch) and `withdraw_stake`.
+    /// Seconds from `begin_unbonding`, or its epoch's end, to withdrawal.
     pub unbonding_period: u64,
     pub paused: bool,
     /// Contract that performs target calls.
@@ -25,11 +25,11 @@ pub struct Config {
     pub treasury: Option<Address>,
     /// Consecutive target failures after which a job is paused. `0` never pauses.
     pub max_failures: u32,
-    /// Seconds after `next_run` during which only the run's assigned keeper
-    /// may execute. `0` disables assigned windows (first come, first served).
+    /// Seconds only the assigned keeper may run a due job; `0` = off.
     pub grace_period: u64,
-    /// Unused since v5, which stopped slashing keepers for missed windows;
-    /// always 0 once `set_keeper_windows` runs.
+    /// Unused since v5.
+    // v5 stopped slashing keepers for missed windows; always 0 once
+    // `set_keeper_windows` runs.
     // Kept so stored configs decode.
     pub slash_bps: u32,
     /// Unbonding epoch length in seconds.
@@ -82,8 +82,8 @@ pub struct JobParams {
     pub resolver: Option<Address>,
     /// Keepers allowed to run the job. `None` lets any staked keeper.
     pub keepers: Option<Vec<Address>>,
-    /// Another job this one follows: it is due only after that job has run
-    /// again since this one last ran (for example harvest, then compound).
+    /// Job this one follows: it is due only after that job runs again.
+    // For example harvest, then compound.
     pub after: Option<u64>,
 }
 
@@ -213,11 +213,11 @@ pub struct KeeperStats {
     pub slashed: i128,
     /// Whether the keeper can currently execute (staked enough, not unbonding).
     pub eligible: bool,
-    /// Lateness averaged over the keeper's recent runs: each run counts for
-    /// 1/8, so this follows roughly the last eight.
+    /// Lateness averaged over about the last eight runs.
+    // Each run counts for 1/8.
     pub recent_lateness: u64,
-    /// Of the keeper's recent executions and missed windows, the share that
-    /// were misses, in basis points (each counts for 1/8).
+    /// Share of recent windows missed, in basis points.
+    // Each execution or missed window counts for 1/8.
     pub recent_miss_bps: u32,
 }
 

@@ -179,7 +179,7 @@ export function Keeper() {
 
         <Card title="Your keeper" className="fill-md" action={status && <Badge tone={status.tone}>{status.label}</Badge>}>
           {!account ? (
-            <Empty icon="wallet" title="No wallet connected" action={<Button onClick={promptConnect}>Connect Freighter</Button>} />
+            <Empty icon="wallet" title="No wallet connected" action={<Button onClick={promptConnect}>Connect wallet</Button>} />
           ) : keeper ? (
             <>
               <Facts

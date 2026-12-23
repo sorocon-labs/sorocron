@@ -169,7 +169,7 @@ export function TxStatus({ tx, success }: { tx: Tx; success: string }) {
         <span className="spinner" aria-hidden="true" />
         <div>
           <strong>Waiting for confirmation</strong>
-          <span>Approve the request in Freighter. Submitting takes a few seconds.</span>
+          <span>Approve the request in your wallet. Submitting takes a few seconds.</span>
         </div>
       </div>
     );

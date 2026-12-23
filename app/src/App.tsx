@@ -336,7 +336,7 @@ function MoreSheet({ open, onClose, route }: { open: boolean; onClose: () => voi
             </span>
             <div className="account-text">
               <span className="mono">{short(account, 6, 6)}</span>
-              <small>{keeper ? `Keeper · ${formatAmount(keeper.stake)} XLM staked` : "Connected with Freighter"}</small>
+              <small>{keeper ? `Keeper · ${formatAmount(keeper.stake)} XLM staked` : "Wallet connected"}</small>
             </div>
             <div className="account-actions">
               <button
@@ -361,7 +361,7 @@ function MoreSheet({ open, onClose, route }: { open: boolean; onClose: () => voi
             </span>
             <div className="account-text">
               <strong>No wallet connected</strong>
-              <small>Connect Freighter to schedule and manage jobs.</small>
+              <small>Connect a wallet to schedule and manage jobs.</small>
             </div>
           </div>
         )}
@@ -386,7 +386,7 @@ function MoreSheet({ open, onClose, route }: { open: boolean; onClose: () => voi
               promptConnect();
             }}
           >
-            Connect Freighter
+            Connect wallet
           </Button>
         )}
       </section>
@@ -465,7 +465,7 @@ function WalletCard() {
         </span>
         <span className="wallet-text">
           <span className="mono">{short(account, 4, 4)}</span>
-          <small>{keeper ? `Keeper · ${formatAmount(keeper.stake)} XLM staked` : "Freighter"}</small>
+          <small>{keeper ? `Keeper · ${formatAmount(keeper.stake)} XLM staked` : "Wallet"}</small>
         </span>
         <Icon name="chevronDown" size={15} />
       </button>

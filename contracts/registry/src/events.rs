@@ -62,8 +62,7 @@ pub struct JobDeactivated {
     pub failures: u32,
 }
 
-/// The keeper assigned to a run had its whole window and let it pass, so
-/// another keeper ran the job.
+/// The assigned keeper let its window pass and another ran the job.
 // Counted in `keeper_stats`; never costs stake.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -222,8 +221,7 @@ pub struct Upgraded {
     pub previous_version: u32,
 }
 
-/// An upgrade announced with `propose_upgrade`; it can't be applied before
-/// `available_at`.
+/// A pending upgrade; it can't be applied before `available_at`.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct UpgradeProposed {
