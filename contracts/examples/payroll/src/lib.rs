@@ -366,6 +366,43 @@ mod test {
     }
 
     #[test]
+    fn twenty_recipient_pay_runs_through_registry_within_limits() {
+        let (h, payroll) = setup();
+        let mut recipients = Vec::new(&h.env);
+        let mut addresses = std::vec::Vec::new();
+        for _ in 0..MAX_RECIPIENTS {
+            let address = Address::generate(&h.env);
+            addresses.push(address.clone());
+            recipients.push_back(Recipient {
+                address,
+                amount: ONE_TOKEN,
+            });
+        }
+        payroll.set_recipients(&recipients);
+        h.sac.mint(&payroll.address, &(ONE_TOKEN * MAX_RECIPIENTS as i128));
+
+        // The payroll is both the target and resolver. This exercises the
+        // registry's resolver call and all twenty token transfers in one job.
+        let params = h
+            .params(&payroll.address, "pay", vec![&h.env], PERIOD)
+            .with_resolver(&payroll.address);
+        let job = h.create(&params);
+        h.run(job);
+
+        for address in addresses {
+            assert_eq!(h.token.balance(&address), ONE_TOKEN);
+        }
+
+        // Soroban's current transaction envelope permits 100M instructions,
+        // 100 ledger reads and 100 writes. Keep this regression test tied to
+        // those limits so the documented cap cannot silently become unusable.
+        let resources = h.env.cost_estimate().resources();
+        assert!(resources.instructions < 100_000_000);
+        assert!(resources.memory_read_entries + resources.disk_read_entries < 100);
+        assert!(resources.write_entries < 100);
+    }
+
+    #[test]
     fn empty_payroll_rejected() {
         let (h, payroll) = setup();
         h.sac.mint(&payroll.address, &(10 * ONE_TOKEN));
