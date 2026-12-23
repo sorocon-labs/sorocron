@@ -53,7 +53,7 @@ spec:
                   "RESYNC_EVERY_TICKS" .Values.keeper.resyncEveryTicks
                   "MAX_COST_PER_JOB_STROOPS" .Values.keeper.maxCostPerJobStroops
                   "MAX_RESTORE_FEE_STROOPS" .Values.keeper.maxRestoreFeeStroops
-                  "TOPUP_STAKE_TO_XLM" .Values.keeper.topUpStakeToXlm }}
+                  "TOPUP_STAKE_TO_XLM" .Values.keeper.topUpStakeToXlm }}{{ if eq .Values.keeper.implementation "rust" }}{{ $_ := unset $optional "RESYNC_EVERY_TICKS" }}{{ end }}
             {{- range $name, $value := $optional }}
             {{- if not (kindIs "invalid" $value) }}
             - { name: {{ $name }}, value: {{ include "sorocron-keeper.envValue" $value }} }
