@@ -16,8 +16,15 @@
     "keeper": "npm run keeper -w sorocron-keeper-bot",
     "cli": "npm run cli -w sorocron-keeper-bot --"
   },
+  "devDependencies": {
+    "@vitest/coverage-v8": "^5.1.2",
+    "typedoc": "^0.28.20",
+    "typedoc-plugin-markdown": "^4.14.1"
+  },
   "overrides": {
     "axios": "1.22.0",
-    "semver": "7.8.6"
+    "semver": "7.8.6",
+    "es-toolkit": "1.54.0",
+    "zod": "4.6.7"
   }
 }

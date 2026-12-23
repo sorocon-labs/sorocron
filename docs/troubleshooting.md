@@ -5,6 +5,9 @@
 **`error: soroban-sdk requires stellar-cli vX.Y.Z+ to build a contract`**
 Your Stellar CLI is older than the soroban-sdk in `Cargo.toml` needs. Install the version CI uses (`stellar/stellar-cli@...` in `.github/workflows/ci.yml`): `cargo install --locked stellar-cli --version <version>`.
 
+**`This repository needs Stellar CLI X.Y.Z or newer`, or `xdr value max length exceeded`**
+Your Stellar CLI is missing or too old to read the contracts' specs. `scripts/contract-snapshots.sh` prints the `cargo install` command for the version it needs.
+
 **`can't find crate for core` or a missing `wasm32v1-none` target**
 Run `rustup target add wasm32v1-none`.
 

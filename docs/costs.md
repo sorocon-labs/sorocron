@@ -42,7 +42,7 @@ The network rejects contracts over 64 KiB, and every call pays to load the
 code, so the budget keeps a margin for urgent fixes as well as keeping calls
 cheap.
 
-The registry is about 54 KB (see `contracts/wasm-sizes.txt`). About 30 KB is code, 3 KB data, and 19 KB the
+The registry is about 59.6 KB, close to the budget (see `contracts/wasm-sizes.txt`). About 30 KB is code, 3 KB data, and 19 KB the
 contract spec: every exported function, type, event and error, with its doc
 comments. soroban-sdk copies `///` comments on exported items into the spec,
 so:
@@ -60,23 +60,33 @@ so:
 Trimming the spec this way took the registry from 58,585 to 54,197 bytes
 with no change to its code or interface (#128).
 
-## v5 (current)
+## v8 (current)
 
-Registry interface v5, soroban-sdk 28.0.0.
+Registry interface v8, soroban-sdk 30.1.0.
 
 | Call | CPU instructions | Memory (bytes) | Entries read | Entries written | Bytes written | Est. fee (stroops) |
 |---|---:|---:|---:|---:|---:|---:|
-| `stake` | 1,015,197 | 1,305,348 | 10 | 5 | 984 | 5,667,433 |
-| `create_job` | 1,176,346 | 1,329,108 | 10 | 7 | 2,248 | 7,149,570 |
-| `fund_job` | 983,498 | 1,297,538 | 8 | 4 | 788 | 2,214,051 |
-| `is_due` (simulation) | 805,060 | 1,262,785 | 5 | 0 | 0 | 564 |
-| `execute` (first run) | 1,867,705 | 3,543,336 | 16 | 7 | 1,436 | 321,789,682 |
-| `execute` (steady state) | 1,881,978 | 3,533,987 | 16 | 7 | 1,436 | 2,228,263 |
-| `execute` (after 100 runs) | 2,006,840 | 3,575,603 | 16 | 7 | 1,436 | 2,228,350 |
-| `create_job` (1 KB of args) | 1,405,874 | 1,433,116 | 10 | 7 | 3,316 | 11,676,769 |
-| `execute` (1 KB of args) | 1,979,475 | 3,567,293 | 16 | 6 | 1,304 | 2,224,155 |
-| `execute_batch` (5 jobs) | 5,461,719 | 4,436,175 | 24 | 11 | 2,508 | 2,255,593 |
-| `cancel_job` | 1,340,029 | 1,395,592 | 11 | 7 | 732 | 2,226,032 |
+| `stake` | 1,296,516 | 1,365,709 | 11 | 7 | 1,800 | 5,830,995 |
+| `create_job` | 1,267,503 | 1,368,162 | 10 | 7 | 2,344 | 7,149,716 |
+| `fund_job` | 1,036,811 | 1,334,520 | 8 | 4 | 788 | 2,214,088 |
+| `is_due` (simulation) | 863,433 | 1,299,427 | 5 | 0 | 0 | 605 |
+| `execute` (first run) | 2,025,351 | 3,589,137 | 17 | 7 | 1,436 | 326,728,437 |
+| `execute` (steady state) | 2,039,614 | 3,579,856 | 17 | 7 | 1,436 | 2,228,373 |
+| `execute` (after 100 runs) | 2,149,890 | 3,621,472 | 17 | 7 | 1,436 | 2,228,450 |
+| `create_job` (1 KB of args) | 1,497,009 | 1,472,918 | 10 | 7 | 3,412 | 11,676,914 |
+| `execute` (1 KB of args) | 2,157,555 | 3,613,026 | 17 | 6 | 1,304 | 2,224,280 |
+| `update_job` | 1,138,967 | 1,359,412 | 6 | 3 | 892 | 2,209,014 |
+| `withdraw_job_balance` | 1,213,071 | 1,392,356 | 9 | 4 | 788 | 2,213,978 |
+| `propose_job_owner` + `accept_job_owner` | 1,353,460 | 1,423,679 | 9 | 6 | 952 | 2,983,966 |
+| `execute` (resolver) | 2,527,566 | 3,733,428 | 19 | 7 | 1,436 | 2,228,715 |
+| `execute_batch` (5 jobs) | 6,135,598 | 4,614,836 | 29 | 11 | 2,508 | 2,256,064 |
+| `create_jobs` (20 jobs) | 14,477,136 | 3,848,478 | 48 | 45 | 18,260 | 85,738,586 |
+| `execute_batch` (20 jobs) | 22,038,642 | 8,685,757 | 74 | 26 | 6,528 | 2,360,288 |
+| `cancel_job` | 1,663,233 | 1,518,943 | 12 | 8 | 996 | 2,230,547 |
+| `due_jobs` (50 jobs, simulation) | 12,306,668 | 1,725,793 | 103 | 0 | 0 | 8,615 |
+
+Since v8 each run also reads the job's auto-funding policy: one more entry
+read per job, about 50 stroops.
 
 v5 keeps each keeper's recent lateness and misses in a small entry of its
 own (#122), so `execute` and `execute_batch` read and write one more entry
@@ -129,6 +139,11 @@ Reading the table:
   testnet cost 1.3 XLM (extending the newly uploaded code and creating v5's
   new entries), against 0.002 XLM for the runs after it. A keeper that insists on profit for every single batch can skip that
   run; the suggested fee's margin covers some of it.
+  The TypeScript keeper therefore accepts one bounded loss for it:
+  at most `MAX_RENT_SUBSIDY_STROOPS` (20,000,000 stroops, 2 XLM, by default)
+  once per `RENT_SUBSIDY_INTERVAL_SECONDS` (24 hours). It is used only when a
+  batch would otherwise fail the profit check. Set the maximum to `0` to never
+  accept a loss, or lower it once you have measured the rent on your network.
 - **Batching amortises the fixed cost.** Five jobs in one `execute_batch`
   cost about the same fee as one `execute`, so keepers batch whenever
   several jobs are due. `MAX_BATCH` is 20 jobs, which keeps a full batch of

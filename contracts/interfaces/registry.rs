@@ -108,7 +108,14 @@ pub trait Contract {
         keepers: soroban_sdk::Vec<soroban_sdk::Address>,
     ) -> Result<soroban_sdk::Vec<i128>, Error>;
     fn accept_job_owner(env: soroban_sdk::Env, job_id: u64) -> Result<(), Error>;
+    fn get_auto_funding(env: soroban_sdk::Env, job_id: u64) -> Option<AutoFunding>;
     fn is_target_halted(env: soroban_sdk::Env, target: soroban_sdk::Address) -> bool;
+    fn set_auto_funding(
+        env: soroban_sdk::Env,
+        job_id: u64,
+        amount: i128,
+        below_runs: u32,
+    ) -> Result<(), Error>;
     fn set_max_failures(env: soroban_sdk::Env, max_failures: u32);
     fn set_min_interval(env: soroban_sdk::Env, min_interval: u64) -> Result<(), Error>;
     fn set_protocol_fee(
@@ -261,6 +268,12 @@ pub struct JobUpdate {
 }
 #[soroban_sdk::contracttype]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
+pub struct AutoFunding {
+    pub amount: i128,
+    pub below_runs: u32,
+}
+#[soroban_sdk::contracttype]
+#[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct KeeperStats {
     pub average_lateness: u64,
     pub eligible: bool,
@@ -284,6 +297,7 @@ pub enum Schedule {
     Interval,
     Daily(u32, u32),
     Weekly(u32, u32, u32),
+    Monthly(u32, u32, u32),
 }
 #[soroban_sdk::contracterror]
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd)]
@@ -445,6 +459,15 @@ pub struct AdminProposed {
     pub current: soroban_sdk::Address,
     pub proposed: soroban_sdk::Address,
 }
+#[soroban_sdk::contractevent(topics = ["job_auto_funded"], data_format = "map")]
+#[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
+pub struct JobAutoFunded {
+    #[topic]
+    pub job_id: u64,
+    pub owner: soroban_sdk::Address,
+    pub amount: i128,
+    pub balance: i128,
+}
 #[soroban_sdk::contractevent(topics = ["target_halt_set"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct TargetHaltSet {
@@ -525,6 +548,15 @@ pub struct KeeperWindowsSet {
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct UpgradeCancelled {
     pub wasm_hash: soroban_sdk::BytesN<32>,
+}
+#[soroban_sdk::contractevent(topics = ["job_auto_fund_failed"], data_format = "map")]
+#[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
+pub struct JobAutoFundFailed {
+    #[topic]
+    pub job_id: u64,
+    pub owner: soroban_sdk::Address,
+    pub amount: i128,
+    pub balance: i128,
 }
 #[soroban_sdk::contractevent(topics = ["unbonding_epoch_set"], data_format = "map")]
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]

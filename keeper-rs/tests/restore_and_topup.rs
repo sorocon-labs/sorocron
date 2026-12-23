@@ -80,7 +80,17 @@ fn archived_job_rpc() -> Rpc {
         "simulateTransaction" => match request.function().as_deref() {
             Some("config") => Ok(simulated(&ScVal::Void)),
             Some("job_count") => Ok(simulated(&ScVal::U64(1))),
-            Some("is_due") => Ok(simulated(&ScVal::Bool(true))),
+            Some("limits") => Ok(simulated(&ScVal::Map(Some(ScMap(
+                vec![ScMapEntry {
+                    key: ScVal::Symbol(ScSymbol("max_get_jobs_limit".try_into().unwrap())),
+                    val: ScVal::U32(50),
+                }]
+                .try_into()
+                .unwrap(),
+            ))))),
+            Some("due_jobs") => Ok(simulated(&ScVal::Vec(Some(
+                vec![ScVal::U64(0)].try_into().unwrap(),
+            )))),
             Some("execute_batch") if !restored => {
                 let mut result = simulated(&bools(&[true]));
                 result["restorePreamble"] = serde_json::json!({

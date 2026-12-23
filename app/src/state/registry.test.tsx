@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pollWhileVisible } from "./registry";
 
+vi.mock("./wallet-kit", () => ({ checkWalletNetwork: vi.fn(), signTx: vi.fn() }));
+
 describe("pollWhileVisible (#234)", () => {
   let visibility: DocumentVisibilityState;
   beforeEach(() => {

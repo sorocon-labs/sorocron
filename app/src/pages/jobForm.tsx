@@ -15,7 +15,7 @@ export type Errors = Record<string, string>;
 // ---------------------------------------------------------------- schedule
 
 export type Unit = "minutes" | "hours" | "days";
-export type Cadence = "interval" | "daily" | "weekly";
+export type Cadence = "interval" | "daily" | "weekly" | "monthly";
 
 export const HOURS: Option<string>[] = Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: String(h).padStart(2, "0") }));
 export const MINUTES: Option<string>[] = Array.from({ length: 12 }, (_, i) => ({ value: String(i * 5), label: String(i * 5).padStart(2, "0") }));
@@ -23,6 +23,7 @@ export const WEEKDAYS: Option<string>[] = ["Monday", "Tuesday", "Wednesday", "Th
   value: String(i),
   label: d,
 }));
+export const MONTHDAYS: Option<string>[] = Array.from({ length: 31 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }));
 const UNIT_SECONDS: Record<Unit, number> = { minutes: 60, hours: 3_600, days: 86_400 };
 const UNITS: Option<Unit>[] = [
   { value: "minutes", label: "minutes" },
@@ -38,9 +39,10 @@ export interface ScheduleForm {
   hour: string;
   minute: string;
   weekday: string;
+  day: string;
 }
 
-export const NEW_SCHEDULE: ScheduleForm = { cadence: "interval", every: "1", unit: "hours", hour: "12", minute: "0", weekday: "0" };
+export const NEW_SCHEDULE: ScheduleForm = { cadence: "interval", every: "1", unit: "hours", hour: "12", minute: "0", weekday: "0", day: "1" };
 
 /**
  * A job's schedule as the form shows it: an interval in the largest unit it
@@ -55,6 +57,10 @@ export function scheduleForm(job: Pick<Job, "schedule" | "interval">): ScheduleF
   if (job.schedule.tag === "Weekly") {
     const [weekday, hour, minute] = job.schedule.values;
     return { ...NEW_SCHEDULE, cadence: "weekly", weekday: String(weekday), hour: String(hour), minute: String(minute) };
+  }
+  if (job.schedule.tag === "Monthly") {
+    const [day, hour, minute] = job.schedule.values;
+    return { ...NEW_SCHEDULE, cadence: "monthly", day: String(day), hour: String(hour), minute: String(minute) };
   }
   const seconds = Number(job.interval);
   const unit = (["days", "hours", "minutes"] as const).find((u) => seconds % UNIT_SECONDS[u] === 0) ?? "minutes";
@@ -73,6 +79,11 @@ export function checkSchedule(form: ScheduleForm, config?: Config): { errors: Er
   }
   if (form.cadence === "weekly") {
     return { errors, interval: 0n, period: 604_800n, schedule: sched.weekly(Number(form.weekday), Number(form.hour), Number(form.minute)) };
+  }
+  if (form.cadence === "monthly") {
+    const day = Number(form.day);
+    if (!Number.isInteger(day) || day < 1 || day > 31) errors.day = "Choose a day from 1 to 31.";
+    return { errors, interval: 0n, period: 2_592_000n, schedule: sched.monthly(day, Number(form.hour), Number(form.minute)) };
   }
   const n = Number(form.every);
   const interval = BigInt(Math.round((Number.isFinite(n) ? n : 0) * UNIT_SECONDS[form.unit]));
@@ -98,6 +109,7 @@ export function ScheduleFields({ value, onChange, error }: { value: ScheduleForm
             { value: "interval", label: "Every interval" },
             { value: "daily", label: "Daily" },
             { value: "weekly", label: "Weekly" },
+            { value: "monthly", label: "Monthly" },
           ]}
         />
       </div>
@@ -112,6 +124,7 @@ export function ScheduleFields({ value, onChange, error }: { value: ScheduleForm
         <Field label="At" hint="Coordinated Universal Time. Calendar jobs never drift, however late a keeper runs them.">
           <div className="calendar-row">
             {value.cadence === "weekly" && <Select className="weekday" label="Weekday" value={value.weekday} options={WEEKDAYS} onChange={set("weekday")} />}
+            {value.cadence === "monthly" && <Select className="weekday" label="Day of month" value={value.day} options={MONTHDAYS} onChange={set("day")} />}
             <Select label="Hour" value={value.hour} options={HOURS} onChange={set("hour")} />
             <span className="colon">:</span>
             <Select label="Minute" value={value.minute} options={MINUTES} onChange={set("minute")} />

@@ -78,6 +78,11 @@ enum Op {
         keeper: usize,
     },
     SettleAll,
+    AutoFund {
+        job: usize,
+        amount: i128,
+        runs: u32,
+    },
     Advance {
         seconds: u64,
     },
@@ -96,6 +101,7 @@ fn op() -> impl Strategy<Value = Op> {
         2 => (0..KEEPERS, 1i128..=3_000).prop_map(|(keeper, amount)| Op::Stake { keeper, amount }),
         1 => (0..KEEPERS).prop_map(|keeper| Op::Unbond { keeper }),
         1 => (0..KEEPERS).prop_map(|keeper| Op::WithdrawStake { keeper }),
+        2 => (0usize..12, 1i128..=5_000, 1u32..=20).prop_map(|(job, amount, runs)| Op::AutoFund { job, amount, runs }),
         1 => Just(Op::SettleAll),
         3 => prop_oneof![1u64..=90, 1_000u64..=5_000].prop_map(|seconds| Op::Advance { seconds }),
     ]
@@ -144,6 +150,10 @@ fn world(protocol_bps: u32, grace: u64) -> World {
     let keepers: std::vec::Vec<Address> = (0..KEEPERS).map(|_| Address::generate(&env)).collect();
     for who in owners.iter().chain(keepers.iter()) {
         sac.mint(who, &1_000_000_000);
+    }
+    // Small enough that auto-funding also runs out of allowance.
+    for owner in &owners {
+        TokenClient::new(&env, &token_id).approve(owner, &cron_id, &10_000, &1_000_000);
     }
     let target = env.register(MockTarget, ());
 
@@ -278,6 +288,9 @@ fn apply(w: &World, op: &Op) -> Result<(), TestCaseError> {
                 all.push_back(k.clone());
             }
             allowed!(w.cron.try_withdraw_stakes(&all));
+        }
+        Op::AutoFund { job, amount, runs } => {
+            allowed!(w.cron.try_set_auto_funding(&job_id(w, *job), amount, runs));
         }
         Op::Advance { seconds } => {
             let now = env.ledger().timestamp();

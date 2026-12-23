@@ -159,6 +159,11 @@ async function main() {
 
   let failedTicks = 0;
   let failedSends = 0;
+  const rentSubsidy = {
+    maxStroops: settings.maxRentSubsidyStroops,
+    intervalSeconds: settings.rentSubsidyIntervalSeconds,
+    lastAt: 0n,
+  };
   do {
     try {
       if (failover) {
@@ -220,6 +225,7 @@ async function main() {
           feeIsNative: config.fee_token === NATIVE_TOKEN_CONTRACT_ID,
           explorer: EXPLORER,
           maxRestoreFee: settings.maxRestoreFee,
+          rentSubsidy,
           maxCostPerJob: settings.maxCostPerJob,
           quarantine,
           dryRun,

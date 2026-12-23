@@ -185,8 +185,7 @@ pub struct FeeSettings {
     pub max: u32,
 }
 
-/// Reads `INCLUSION_FEE`, `FEE_PERCENTILE` and `MAX_INCLUSION_FEE`. An unknown
-/// percentile falls back to `p70`, as in the TypeScript keeper.
+/// Reads `INCLUSION_FEE`, `FEE_PERCENTILE` and `MAX_INCLUSION_FEE`.
 pub fn parse_fee_settings(
     inclusion_fee: Option<&str>,
     percentile: Option<&str>,
@@ -212,8 +211,42 @@ pub fn parse_fee_settings(
     }
     Ok(FeeSettings {
         fixed,
-        percentile: fees::percentile(percentile),
+        percentile: fees::percentile(percentile).ok_or_else(|| {
+            ConfigError(format!(
+                "FEE_PERCENTILE must be one of {} (got {})",
+                fees::PERCENTILES.join(", "),
+                percentile.unwrap_or("").trim()
+            ))
+        })?,
         max,
+    })
+}
+
+/// Most jobs the registry runs in one `execute_batch`.
+pub const MAX_BATCH_SIZE: usize = 20;
+
+/// `BATCH_SIZE`: unset or empty is 10; anything else must be a whole number
+/// from 1 to [`MAX_BATCH_SIZE`].
+pub fn parse_batch_size(raw: Option<&str>) -> Result<usize, ConfigError> {
+    let Some(v) = raw.map(str::trim).filter(|v| !v.is_empty()) else {
+        return Ok(10);
+    };
+    match v.parse::<usize>() {
+        Ok(n) if (1..=MAX_BATCH_SIZE).contains(&n) => Ok(n),
+        _ => err(format!(
+            "BATCH_SIZE must be a whole number from 1 to {MAX_BATCH_SIZE} (got {v})"
+        )),
+    }
+}
+
+/// `ALERT_FORMAT`: unset or empty is `generic`; an unknown format is an error,
+/// since the webhook would reject every alert.
+pub fn parse_alert_format(raw: Option<&str>) -> Result<WebhookFormat, ConfigError> {
+    alerts::parse_format(raw).ok_or_else(|| {
+        ConfigError(format!(
+            "ALERT_FORMAT must be one of discord, slack, generic (got {})",
+            raw.unwrap_or("").trim()
+        ))
     })
 }
 
@@ -351,7 +384,7 @@ impl Config {
             max_inclusion_fee: fee.max,
             once: args.iter().any(|a| a == "--once"),
             dry_run,
-            batch_size: number("BATCH_SIZE", 10)?.clamp(1, 20) as usize,
+            batch_size: parse_batch_size(env::var("BATCH_SIZE").ok().as_deref())?,
             min_profit: number("MIN_PROFIT_STROOPS", 0)?,
             metrics_port: u16::try_from(number("METRICS_PORT", 0)?)
                 .map_err(|_| ConfigError("METRICS_PORT must be a port number".into()))?,
@@ -363,7 +396,7 @@ impl Config {
                 5 * STROOPS_PER_XLM,
             )?,
             alert_webhook_url: env::var("ALERT_WEBHOOK_URL").unwrap_or_default(),
-            alert_format: alerts::parse_format(env::var("ALERT_FORMAT").ok().as_deref()),
+            alert_format: parse_alert_format(env::var("ALERT_FORMAT").ok().as_deref())?,
             alert_cooldown_ms: u64::try_from(alert_cooldown_ms)
                 .map_err(|_| ConfigError("ALERT_COOLDOWN_MS must be a positive number".into()))?,
             max_restore_fee,
@@ -440,15 +473,14 @@ mod tests {
                 max: 50_000
             }
         );
-        // An unknown percentile bids p70, as the TypeScript keeper does.
+        let unknown = parse_fee_settings(None, Some("p75"), None).unwrap_err();
         assert_eq!(
-            parse_fee_settings(None, Some("p75"), None)
-                .unwrap()
-                .percentile,
-            "p70"
+            unknown.0,
+            "FEE_PERCENTILE must be one of p10, p20, p30, p40, p50, p60, p70, p80, p90, p95, p99 \
+             (got p75)"
         );
         assert_eq!(
-            parse_fee_settings(Some(""), None, Some(" ")).unwrap(),
+            parse_fee_settings(Some(""), Some(" "), Some(" ")).unwrap(),
             defaults
         );
 
@@ -459,6 +491,34 @@ mod tests {
         // A fixed bid can't exceed the ceiling the fee alert compares it with.
         let above = parse_fee_settings(Some("200000"), None, None).unwrap_err();
         assert!(above.0.contains("above MAX_INCLUSION_FEE"), "{above}");
+    }
+
+    #[test]
+    fn reads_batch_size() {
+        for default in [None, Some(""), Some("  ")] {
+            assert_eq!(parse_batch_size(default).unwrap(), 10);
+        }
+        assert_eq!(parse_batch_size(Some("1")).unwrap(), 1);
+        assert_eq!(parse_batch_size(Some(" 20 ")).unwrap(), 20);
+        for bad in ["0", "21", "50", "-1", "1.5", "ten"] {
+            assert_eq!(
+                parse_batch_size(Some(bad)).unwrap_err().0,
+                format!("BATCH_SIZE must be a whole number from 1 to 20 (got {bad})")
+            );
+        }
+    }
+
+    #[test]
+    fn reads_alert_format() {
+        assert_eq!(parse_alert_format(None).unwrap(), WebhookFormat::Generic);
+        assert_eq!(
+            parse_alert_format(Some("discord")).unwrap(),
+            WebhookFormat::Discord
+        );
+        assert_eq!(
+            parse_alert_format(Some("dicord")).unwrap_err().0,
+            "ALERT_FORMAT must be one of discord, slack, generic (got dicord)"
+        );
     }
 
     #[test]

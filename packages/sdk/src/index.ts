@@ -71,6 +71,7 @@ export { decodeTtlExtended, type TtlExtendedEvent } from "./ttlEvents.js";
 export { LOCAL, MAINNET, TESTNET, type NetworkConfig, type NetworkDefaults } from "./networks.js";
 export type {
   Config,
+  AutoFunding,
   Job,
   JobParams,
   JobState,

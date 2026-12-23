@@ -16,7 +16,7 @@ hooks:
 test:
     cargo test
 
-# Build release WASM contracts (needs stellar-cli 25.2+, see CONTRIBUTING.md).
+# Build release WASM contracts (needs stellar-cli 30+, see CONTRIBUTING.md).
 build:
     stellar contract build
 
@@ -58,18 +58,51 @@ test-ts:
 typecheck:
     npm run typecheck
 
+# Run the deploy checks CI runs: monitoring, Kubernetes parity and systemd units.
+check-deploy: check-monitoring check-k8s-parity verify-systemd-units
+
+# Fail if the dashboard or alerts query a metric the keepers don't export.
+check-monitoring:
+    node scripts/check-monitoring.mjs
+
+# Fail if keeper.yaml and the Helm chart defaults differ (needs helm and yq).
+check-k8s-parity:
+    bash scripts/check-k8s-parity.sh
+
+# Run systemd-analyze verify on the units in deploy/systemd (needs Docker).
+verify-systemd-units:
+    bash scripts/verify-systemd-units.sh
+
+# Run the keeper stake lifecycle on a local network with SoroCron deployed (see CONTRIBUTING.md).
+e2e-keeper-cli:
+    bash scripts/e2e-keeper-cli.sh
+
+# Replace the contract addresses in PREVIOUS (a deployment.json) with the new ones across the repo.
+sync-deployment previous next="deployments/testnet.json":
+    node scripts/sync-deployment.mjs "{{previous}}" "{{next}}"
+
 # Build the documentation site into book/build (needs mdbook).
 docs:
     node scripts/prepare-book.mjs
     mdbook build book
 
+# Stop early if the Stellar CLI is missing or older than the one CI installs.
+_stellar-cli:
+    bash scripts/check-stellar-cli.sh
+
 # Rebuild and rewrite the contract interface snapshots; commit the result.
-snapshots: build
+snapshots: _stellar-cli build
     bash scripts/contract-snapshots.sh
+
+# Regenerate the SDK's registry event decoders from the interface snapshot; commit the result.
+events:
+    python3 scripts/gen-events.py
 
 # Run what CI runs on a pull request, except the end-to-end job.
 check: lint build test
     bash scripts/contract-snapshots.sh --check
+    python3 scripts/gen-events.py
+    git diff --exit-code -- packages/sdk/src/registryEvents.ts
     cargo run -p sorocron-bench --release -- --check
     cargo fmt --manifest-path keeper-rs/Cargo.toml --check
     cargo clippy --manifest-path keeper-rs/Cargo.toml --all-targets -- -D warnings
@@ -79,5 +112,6 @@ check: lint build test
     npm test
     npm run build
     node scripts/prepare-npm.mjs
+    bash scripts/check-examples.sh
     node scripts/prepare-book.mjs
     mdbook build book

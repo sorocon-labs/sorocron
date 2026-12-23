@@ -24,7 +24,7 @@ import {
   type RegistryEvent,
 } from "./events.js";
 import { decodeTtlExtended, type TtlExtendedEvent } from "./ttlEvents.js";
-import type { Config, Job, JobParams, JobState, JobUpdate, Keeper, KeeperStats, Limits, PendingUpgrade } from "./types.js";
+import type { AutoFunding, Config, Job, JobParams, JobState, JobUpdate, Keeper, KeeperStats, Limits, PendingUpgrade } from "./types.js";
 import { suggestFee, type FeeSuggestion, type JobCall, type SuggestFeeOptions } from "./fees.js";
 
 export interface ConnectOptions {
@@ -245,6 +245,26 @@ export class SoroCron {
     const pages: Promise<Job[]>[] = [];
     for (let start = 0n; start < count; start += BigInt(pageSize)) {
       pages.push(this.getJobs(start, pageSize));
+    }
+    return (await Promise.all(pages)).flat();
+  }
+
+  /**
+   * Ids of the jobs in `[start, start + limit)` that are due now. `limit`
+   * counts the ids checked, not the ids returned, so a short or empty page
+   * doesn't mean there are no more. Empty while the registry is paused.
+   */
+  async dueJobs(start: bigint, limit?: number): Promise<bigint[]> {
+    return this.read("due_jobs", { start, limit: limit ?? (await this.pageSize()) });
+  }
+
+  /** Ids of every job due now, in id order, checking a page of ids at a time up to `jobCount()`. */
+  async allDueJobs(): Promise<bigint[]> {
+    const count = await this.jobCount();
+    const pageSize = await this.pageSize();
+    const pages: Promise<bigint[]>[] = [];
+    for (let start = 0n; start < count; start += BigInt(pageSize)) {
+      pages.push(this.dueJobs(start, pageSize));
     }
     return (await Promise.all(pages)).flat();
   }
@@ -599,6 +619,19 @@ export class SoroCron {
 
   fundJob(jobId: bigint, amount: bigint): Promise<Sent<bigint>> {
     return this.send("fund_job", { from: this.publicKey, job_id: jobId, amount });
+  }
+
+  /**
+   * Pull `amount` from this job owner's approved SEP-41 allowance when the
+   * balance falls below `belowRuns` fees. Pass zero for both values to clear
+   * the policy; a failed pull never reverts the run that triggered it.
+   */
+  setAutoFunding(jobId: bigint, amount: bigint, belowRuns: number): Promise<Sent<void>> {
+    return this.send("set_auto_funding", { job_id: jobId, amount, below_runs: belowRuns });
+  }
+
+  getAutoFunding(jobId: bigint): Promise<AutoFunding | null> {
+    return this.read("get_auto_funding", { job_id: jobId });
   }
 
   setJobActive(jobId: bigint, active: boolean): Promise<Sent<void>> {

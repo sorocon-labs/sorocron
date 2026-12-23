@@ -56,10 +56,10 @@ Every read and write of a persistent entry extends its TTL (30 days), so active 
 
 ## Scheduling
 
-- A job's `schedule` is `Interval` (every `interval` seconds), `Daily(hour, minute)` or `Weekly(weekday, hour, minute)` in UTC, with Monday as weekday `0`. Calendar schedules must pass `interval = 0`; their stored interval is a day or a week.
+- A job's `schedule` is `Interval` (every `interval` seconds), `Daily(hour, minute)`, `Weekly(weekday, hour, minute)` or `Monthly(day, hour, minute)` in UTC, with Monday as weekday `0`. Monthly days past the end of a month clamp to its final day. Calendar schedules must pass `interval = 0`; their stored interval is a day, a week or 28 days for monthly schedules.
 - `next_run` starts at `max(start_at, now)`, or for calendar schedules at the first matching time at or after it.
 - A job is **due** when it is active, `max_runs` isn't reached, `end_at` (if set) hasn't passed, its balance covers one base fee, `now >= next_run`, its target isn't halted, and its resolver (if any) returns `true`.
-- After a run, `next_run` moves to the next point on the job's grid (`first_run + k * interval`) that is after `now`. Missed runs are skipped instead of firing back-to-back, and calendar jobs never drift: a daily 12:00 job stays at 12:00 however late a keeper was.
+- After a run, `next_run` moves to the next scheduled point after `now`. Missed runs are skipped instead of firing back-to-back, and calendar jobs never drift: a daily 12:00 job stays at 12:00 and a monthly job keeps its requested day (clamped to month end), however late a keeper was.
 - `end_at` is an optional Unix timestamp (`0` means never) after which the job stops being due. Once `now >= end_at`, `execute` fails with `JobExpired`; the job can still be cancelled or have its balance withdrawn.
 
 Computation is integer-only. The schedule math lives in `contracts/registry/src/schedule.rs` and is property-tested for midnight boundaries, weekday alignment, missed runs and `u64` overflow.
@@ -147,7 +147,7 @@ interval: 86400   (check daily)
 
 Each run requests that the protected contract's **instance and code** TTL reach `extend_to` when it falls below `threshold`; the host only extends when the current TTL is below that threshold. Both values are requested ledger counts, `extend_to` is capped at the network maximum, and the return value and `TtlExtended` event report the request—not whether an extension occurred. The job is paid for like any other, so the protocol never has to run its own bot.
 
-`extend_many` requests the same extension for several contracts in one call (up to 20). It rejects a `threshold` above `extend_to` after capping (`InvalidTtl`), a list longer than 20 (`TooManyContracts`), and a repeated contract address (`DuplicateContract`).
+`extend_many` requests the same extension for several contracts in one call (up to 20). It rejects an empty list (`EmptyContracts`), a `threshold` above `extend_to` after capping (`InvalidTtl`), a list longer than 20 (`TooManyContracts`), and a repeated contract address (`DuplicateContract`). The error numbers are append-only: `InvalidTtl = 1`, `TooManyContracts = 2`, `DuplicateContract = 3`, and `EmptyContracts = 4`.
 
 Limitation: a contract can only extend another contract's instance and code, not its persistent storage entries. Contracts that need persistent data kept alive should expose a permissionless `extend_ttl` function that bumps their own entries, and schedule that directly; [`examples/self-extending`](../contracts/examples/self-extending) shows the pattern, with a test that the data lapses when the job is removed.
 
@@ -199,3 +199,6 @@ The test `guardian_job_keeps_target_contract_from_being_archived` runs this end 
 | 30 | `InvalidSetting` | Protocol fee above 10%, fee ceiling below the base fee, an assigned window over a day, a `min_interval` over 30 days, or a protocol fee without a treasury |
 | 31 | `TooManyKeepers` | Keeper allowlist longer than 10 |
 | 32 | `AwaitingDependency` | The job follows another job that hasn't run again since, or no longer exists |
+| 33 | `NoPendingUpgrade` | `apply_upgrade` or `cancel_upgrade` called without a proposed upgrade |
+| 34 | `UpgradeNotReady` | The proposed upgrade's delay has not elapsed |
+| 35 | `NoPendingOwner` | `accept_job_owner` called without a pending owner |

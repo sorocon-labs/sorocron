@@ -16,17 +16,27 @@ pub fn schedule_is_valid(schedule: &Schedule) -> bool {
         Schedule::Interval => true,
         Schedule::Daily(hour, minute) => hour < 24 && minute < 60,
         Schedule::Weekly(weekday, hour, minute) => weekday < 7 && hour < 24 && minute < 60,
+        Schedule::Monthly(day, hour, minute) => (1..=31).contains(&day) && hour < 24 && minute < 60,
     }
 }
 
-/// Seconds between runs of a calendar schedule: a day or a week. `None`
-/// for `Interval`, whose period is the job's own `interval`.
+/// Seconds between runs of a calendar schedule: a day or a week. For
+/// `Monthly` this is the shortest possible month (28 days), since the period
+/// varies; `next_monthly_run_after` computes the real next run. `None` for
+/// `Interval`, whose period is the job's own `interval`.
 pub fn calendar_period(schedule: &Schedule) -> Option<u64> {
     match schedule {
         Schedule::Interval => None,
         Schedule::Daily(..) => Some(DAY),
         Schedule::Weekly(..) => Some(WEEK),
+        Schedule::Monthly(..) => Some(28 * DAY),
     }
+}
+
+/// Next monthly run strictly after both `scheduled` and `now`, so a job that
+/// is months late skips the missed runs. Saturates at `u64::MAX`.
+pub fn next_monthly_run_after(day: u32, hour: u32, minute: u32, scheduled: u64, now: u64) -> u64 {
+    first_monthly_run(day, hour, minute, scheduled.max(now).saturating_add(1))
 }
 
 /// Position of the calendar's time within its period, in seconds from the
@@ -41,12 +51,48 @@ fn calendar_offset(schedule: &Schedule) -> u64 {
                 + hour as u64 * 3_600
                 + minute as u64 * 60
         }
+        // Unused: `first_calendar_run` handles Monthly separately.
+        Schedule::Monthly(..) => 0,
+    }
+}
+
+/// Days from 0000-03-01 to 1970-01-01. Counting years from March puts the
+/// leap day last, so month lengths follow one formula.
+const EPOCH_DAY: u64 = 719_468;
+
+/// Days from 0000-03-01 to the first of `month`, counted in months since then.
+fn month_start(month: u64) -> u64 {
+    let year = month / 12;
+    365 * year + year / 4 - year / 100 + year / 400 + (153 * (month % 12) + 2) / 5
+}
+
+/// First time at or after `from` on `day` (the month's last day when it's
+/// shorter) at `hour:minute` UTC. Saturates at `u64::MAX`.
+fn first_monthly_run(day: u32, hour: u32, minute: u32, from: u64) -> u64 {
+    let time = hour as u64 * 3_600 + minute as u64 * 60;
+    // 4,800 months take 146,097 days. The estimate is at most one month off,
+    // so start one month before it and walk forward.
+    let mut month = (from / DAY + EPOCH_DAY) * 4_800 / 146_097 - 1;
+    loop {
+        let start = month_start(month);
+        month += 1;
+        let last = month_start(month) - 1;
+        // `None` for a month before 1970.
+        if let Some(days) = (start + day as u64 - 1).min(last).checked_sub(EPOCH_DAY) {
+            let run = days.saturating_mul(DAY).saturating_add(time);
+            if run >= from {
+                return run;
+            }
+        }
     }
 }
 
 /// The first time at or after `from` that matches a calendar schedule.
 /// For `Interval` this is simply `from`.
 pub fn first_calendar_run(schedule: &Schedule, from: u64) -> u64 {
+    if let Schedule::Monthly(day, hour, minute) = *schedule {
+        return first_monthly_run(day, hour, minute, from);
+    }
     let Some(period) = calendar_period(schedule) else {
         return from;
     };

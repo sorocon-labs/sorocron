@@ -171,6 +171,11 @@ describe("describeSchedule", () => {
     const old = { interval: 600n } as Pick<Job, "schedule" | "interval">;
     expect(describeSchedule(old)).toBe("every 10m");
   });
+
+  it("builds and describes monthly schedules", () => {
+    expect(schedule.monthly(1, 9)).toEqual({ tag: "Monthly", values: [1, 9, 0] });
+    expect(describeSchedule({ schedule: schedule.monthly(31, 9, 30), interval: 0n })).toBe("monthly on day 31 at 09:30 UTC");
+  });
 });
 
 describe("currentFee", () => {

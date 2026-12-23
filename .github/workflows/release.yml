@@ -42,6 +42,8 @@ jobs:
           targets: wasm32v1-none
       - uses: stellar/stellar-cli@v30.0.1
       - run: stellar contract build
+      - name: Extract release notes from CHANGELOG.md
+        run: node scripts/changelog-release.mjs "$GITHUB_REF_NAME" --body "$RUNNER_TEMP/release-notes.md"
       - name: Collect contracts and checksums
         run: |
           mkdir release
@@ -52,15 +54,45 @@ jobs:
       - uses: softprops/action-gh-release@v3
         with:
           files: release/*
-          generate_release_notes: true
+          body_path: ${{ runner.temp }}/release-notes.md
+          generate_release_notes: false
+
+  changelog:
+    name: Promote changelog
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Promote Unreleased into the tagged version
+        run: node scripts/changelog-release.mjs "$GITHUB_REF_NAME" --promote
+      - uses: peter-evans/create-pull-request@v8
+        with:
+          base: main
+          branch: chore/changelog-${{ github.ref_name }}
+          commit-message: "docs(changelog): promote ${{ github.ref_name }} release notes"
+          title: "docs(changelog): promote ${{ github.ref_name }} release notes"
+          body: "Moves the [Unreleased] section into ${{ github.ref_name }} as part of the release workflow."
+          add-paths: CHANGELOG.md
 
   image:
-    name: Keeper image
+    name: Keeper image (${{ matrix.name }})
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
+    strategy:
+      matrix:
+        include:
+          - name: TypeScript
+            image: sorocron-keeper
+            dockerfile: keeper-bot/Dockerfile
+          - name: Rust
+            image: sorocron-keeper-rs
+            dockerfile: keeper-rs/Dockerfile
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
@@ -72,7 +104,7 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ghcr.io/${{ github.repository_owner }}/sorocron-keeper
+          images: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
@@ -80,7 +112,7 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: .
-          file: keeper-bot/Dockerfile
+          file: ${{ matrix.dockerfile }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -124,6 +156,27 @@ jobs:
             fi
             npm publish -w "$name" --provenance --access public
           done
+
+  pypi:
+    name: Python package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Build package
+        run: |
+          python -m pip install --upgrade build
+          python -m build python
+      - name: Publish to PyPI with trusted publishing
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: python/dist/
 
   check:
     name: Is the testnet registry live?

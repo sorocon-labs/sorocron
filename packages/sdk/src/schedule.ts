@@ -92,6 +92,10 @@ export const schedule = {
     tag: "Weekly",
     values: [weekday, hour, minute] as const,
   }),
+  monthly: (day: number, hour: number, minute = 0): Schedule => ({
+    tag: "Monthly",
+    values: [day, hour, minute] as const,
+  }),
 };
 
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -104,6 +108,7 @@ export function describeSchedule(job: Pick<Job, "schedule" | "interval">): strin
   if (!s) return `every ${formatDuration(job.interval)}`;
   if (s.tag === "Daily") return `daily at ${pad(s.values[0])}:${pad(s.values[1])} UTC`;
   if (s.tag === "Weekly") return `${WEEKDAYS[s.values[0]]}s at ${pad(s.values[1])}:${pad(s.values[2])} UTC`;
+  if (s.tag === "Monthly") return `monthly on day ${s.values[0]} at ${pad(s.values[1])}:${pad(s.values[2])} UTC`;
   return `every ${formatDuration(job.interval)}`;
 }
 

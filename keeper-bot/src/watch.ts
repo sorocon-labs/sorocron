@@ -40,6 +40,10 @@ export function describeJobEvent(e: RegistryEvent): string {
       return `created by ${short(d.owner)} with ${xlm(d.deposit)}, ${xlm(d.fee_per_run)} per run`;
     case "job_funded":
       return `funded ${xlm(d.amount)} by ${short(d.from)}, balance ${xlm(d.balance)}`;
+    case "job_auto_funded":
+      return `topped up with ${xlm(d.amount)} from its owner's allowance, balance ${xlm(d.balance)}`;
+    case "job_auto_fund_failed":
+      return `couldn't pull ${xlm(d.amount)} from its owner's allowance; the run still went through`;
     case "job_withdrawn":
       return `owner withdrew ${xlm(d.amount)}, balance ${xlm(d.balance)}`;
     case "job_active_set":

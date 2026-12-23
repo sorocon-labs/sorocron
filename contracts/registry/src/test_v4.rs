@@ -289,6 +289,10 @@ fn daily(hour: u32, minute: u32) -> Schedule {
     Schedule::Daily(hour, minute)
 }
 
+fn monthly(day: u32, hour: u32, minute: u32) -> Schedule {
+    Schedule::Monthly(day, hour, minute)
+}
+
 #[test]
 fn daily_calendar_runs_at_the_next_matching_time_across_midnight() {
     let s = setup();
@@ -344,6 +348,166 @@ fn weekly_calendar_runs_on_the_requested_weekday() {
 }
 
 #[test]
+fn monthly_calendar_runs_on_the_first_at_the_requested_time() {
+    let s = setup();
+    at(&s, MIDNIGHT); // 2023-11-14 00:00 UTC
+    let mut p = params(&s);
+    p.interval = 0;
+    p.schedule = monthly(1, 9, 0); // the 1st at 09:00 UTC
+    let id = s.cron.create_job(&s.owner, &p, &1_000);
+
+    let job = s.cron.get_job(&id).unwrap();
+    // Next 1st after 2023-11-14 is 2023-12-01 09:00 UTC.
+    assert_eq!(job.next_run, 1_701_421_200);
+    assert_eq!(job.interval, 28 * 86_400);
+
+    at(&s, 1_701_421_200);
+    s.cron.execute(&s.keeper, &id);
+    // Next is 2024-01-01 09:00 UTC.
+    assert_eq!(s.cron.get_job(&id).unwrap().next_run, 1_704_099_600);
+}
+
+#[test]
+fn monthly_31st_clamps_to_short_months() {
+    let s = setup();
+    at(&s, 1_704_067_200); // 2024-01-01 00:00 UTC
+    let mut p = params(&s);
+    p.interval = 0;
+    p.schedule = monthly(31, 0, 0);
+    let id = s.cron.create_job(&s.owner, &p, &10_000);
+
+    // Jan 31 2024
+    let jan = 1_704_067_200 + 30 * 86_400;
+    assert_eq!(s.cron.get_job(&id).unwrap().next_run, jan);
+    at(&s, jan);
+    s.cron.execute(&s.keeper, &id);
+    // Feb 29 2024 (leap)
+    let feb = jan + 29 * 86_400;
+    assert_eq!(s.cron.get_job(&id).unwrap().next_run, feb);
+    at(&s, feb);
+    s.cron.execute(&s.keeper, &id);
+    // Mar 31 2024
+    let mar = feb + 31 * 86_400;
+    assert_eq!(s.cron.get_job(&id).unwrap().next_run, mar);
+    at(&s, mar);
+    s.cron.execute(&s.keeper, &id);
+    // Apr 30 2024
+    let apr = mar + 30 * 86_400;
+    assert_eq!(s.cron.get_job(&id).unwrap().next_run, apr);
+}
+
+#[test]
+fn monthly_february_handles_leap_and_non_leap_years() {
+    let s = setup();
+    at(&s, 1_704_067_200); // 2024-01-01
+    let mut p = params(&s);
+    p.interval = 0;
+    p.schedule = monthly(31, 0, 0);
+    let id = s.cron.create_job(&s.owner, &p, &10_000);
+
+    // Leap year: 2024-02-29.
+    let feb1 = 1_704_067_200 + 31 * 86_400;
+    let feb29 = feb1 + 28 * 86_400;
+    at(&s, feb29);
+    s.cron.execute(&s.keeper, &id);
+    // Next after Feb 29 is Mar 31.
+    assert_eq!(s.cron.get_job(&id).unwrap().next_run, feb29 + 31 * 86_400);
+
+    // Non-leap year: 2025-02-28.
+    let s = setup();
+    at(&s, 1_735_689_600); // 2025-01-01 00:00 UTC
+    let mut p = params(&s);
+    p.interval = 0;
+    p.schedule = monthly(31, 0, 0);
+    let id = s.cron.create_job(&s.owner, &p, &10_000);
+    let jan31_2025 = 1_735_689_600 + 30 * 86_400;
+    at(&s, jan31_2025);
+    s.cron.execute(&s.keeper, &id);
+    assert_eq!(
+        s.cron.get_job(&id).unwrap().next_run,
+        jan31_2025 + 28 * 86_400
+    );
+}
+
+#[test]
+fn monthly_run_a_whole_month_late_skips_the_missed_month() {
+    let s = setup();
+    at(&s, 1_704_067_200); // 2024-01-01
+    let mut p = params(&s);
+    p.interval = 0;
+    p.schedule = monthly(15, 9, 0);
+    let id = s.cron.create_job(&s.owner, &p, &10_000);
+
+    // Scheduled for 2024-01-15 09:00.
+    let jan15 = 1_704_067_200 + 14 * 86_400 + 9 * 3_600;
+    assert_eq!(s.cron.get_job(&id).unwrap().next_run, jan15);
+
+    // Executed more than a month late, on 2024-02-20.
+    let late = 1_704_067_200 + 50 * 86_400;
+    at(&s, late);
+    s.cron.execute(&s.keeper, &id);
+
+    // Next is 2024-03-15 09:00, not 2024-02-15 (already passed).
+    let mar15 = 1_704_067_200 + 74 * 86_400 + 9 * 3_600;
+    assert_eq!(s.cron.get_job(&id).unwrap().next_run, mar15);
+}
+
+#[test]
+fn monthly_runs_on_the_right_day_for_two_years() {
+    let s = setup();
+    let start = 1_704_067_200; // 2024-01-01 00:00 UTC
+    at(&s, start);
+    let mut p = params(&s);
+    p.interval = 0;
+    p.schedule = monthly(31, 0, 0);
+    let id = s.cron.create_job(&s.owner, &p, &100_000);
+
+    let days = |y: i64, m: u32, d: u32| -> u64 {
+        // Days from 1970-01-01 to y-m-d.
+        let y = if m <= 2 { y - 1 } else { y };
+        let era = if y >= 0 { y } else { y - 399 } / 400;
+        let yoe = y - era * 400;
+        let mp = (m as i64 + 9) % 12;
+        let doy = (153 * mp + 2) / 5 + d as i64 - 1;
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        (era * 146_097 + doe - 719_468) as u64
+    };
+    let days_in = |y: i64, m: u32| -> u32 {
+        match m {
+            1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+            4 | 6 | 9 | 11 => 30,
+            _ => {
+                if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 {
+                    29
+                } else {
+                    28
+                }
+            }
+        }
+    };
+
+    let mut y = 2024i64;
+    let mut m = 1u32;
+    let mut expected_runs = 0;
+    for _ in 0..24 {
+        let d = 31.min(days_in(y, m));
+        let t = days(y, m, d) * 86_400;
+        assert_eq!(s.cron.get_job(&id).unwrap().next_run, t, "month {y}-{m}");
+        at(&s, t);
+        s.cron.execute(&s.keeper, &id);
+        expected_runs += 1;
+        if m == 12 {
+            y += 1;
+            m = 1;
+        } else {
+            m += 1;
+        }
+    }
+    assert_eq!(expected_runs, 24);
+    assert_eq!(s.cron.get_job(&id).unwrap().runs, 24);
+}
+
+#[test]
 fn invalid_calendars_are_rejected() {
     let s = setup();
     for (interval, cal) in [
@@ -351,6 +515,10 @@ fn invalid_calendars_are_rejected() {
         (0, daily(24, 0)),
         (0, daily(0, 60)),
         (0, Schedule::Weekly(7, 0, 0)),
+        (0, monthly(0, 0, 0)),
+        (0, monthly(32, 0, 0)),
+        (0, monthly(1, 24, 0)),
+        (0, monthly(1, 0, 60)),
     ] {
         let mut p = params(&s);
         p.interval = interval;

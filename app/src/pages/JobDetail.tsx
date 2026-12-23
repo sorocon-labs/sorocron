@@ -1,27 +1,29 @@
 import { useEffect, useState } from "react";
-import { currentFee, describeSchedule, formatAmount, formatDuration, jobStatus, runsRemaining, type Job } from "@sorocron/sdk";
+import { currentFee, describeSchedule, formatAmount, formatDuration, jobStatus, runsRemaining, type FeeSuggestion, type Job } from "@sorocron/sdk";
 import { AssignedKeeper } from "../components/AssignedKeeper";
 import { Icon } from "../components/Icon";
 import { Address, Badge, Button, Card, Empty, Facts, Meter, PageHeader, Skeleton, StatusBadge, relative } from "../components/ui";
 import { Modal } from "../components/Modal";
-import { AmountModal, ConfirmModal, TransferModal } from "../modals";
+import { AmountModal, AutoFundingModal, ConfirmModal, TransferModal } from "../modals";
 import { Link, navigate } from "../router";
 import { useJob } from "../state/jobs";
 import { useNow, useRegistry } from "../state/registry";
 import { useWallet } from "../state/wallet";
+import { cachedFeeSuggestion } from "../state/feeSuggestions";
 import { EditJobModal } from "./EditJob";
 import { RunHistory } from "../components/RunHistory";
 
-type Dialog = "fund" | "withdraw" | "pause" | "cancel" | "manage" | "transfer" | "withdraw-offer" | "accept" | "edit" | null;
+type Dialog = "fund" | "withdraw" | "auto-fund" | "pause" | "cancel" | "manage" | "transfer" | "withdraw-offer" | "accept" | "edit" | "raise-fee" | null;
 
 export function JobDetail({ id }: { id: bigint }) {
-  const { cron, handovers } = useRegistry();
+  const { cron, handovers, version } = useRegistry();
   // One `get_job`, not the full list (#335).
   const { job, loading } = useJob(id);
   const { account, promptConnect } = useWallet();
   const now = useNow();
   const [dialog, setDialog] = useState<Dialog>(null);
   const [targetHalted, setTargetHalted] = useState(false);
+  const [feeSuggestion, setFeeSuggestion] = useState<FeeSuggestion>();
 
   useEffect(() => {
     let live = true;
@@ -33,6 +35,17 @@ export function JobDetail({ id }: { id: bigint }) {
     );
     return () => { live = false; };
   }, [cron, job?.target]);
+
+  useEffect(() => {
+    setFeeSuggestion(undefined);
+    if (!cron || !job) return;
+    let live = true;
+    cachedFeeSuggestion(cron, job).then(
+      (suggestion) => live && setFeeSuggestion(suggestion),
+      () => live && setFeeSuggestion(undefined),
+    );
+    return () => { live = false; };
+  }, [cron, job?.id, job?.target, job?.function]);
 
   const crumbs = (
     <span className="crumbs">
@@ -99,6 +112,12 @@ export function JobDetail({ id }: { id: bigint }) {
                 <Button icon="edit" onClick={() => setDialog("edit")}>
                   Edit
                 </Button>
+                {/* `set_auto_funding` exists from interface v8 on. */}
+                {(version ?? 0) >= 8 && (
+                  <Button icon="coin" onClick={() => setDialog("auto-fund")}>
+                    Auto-fund
+                  </Button>
+                )}
                 <Button icon="arrowLeft" onClick={() => setDialog("withdraw")} disabled={job.balance === 0n}>
                   Withdraw
                 </Button>
@@ -122,6 +141,18 @@ export function JobDetail({ id }: { id: bigint }) {
           <Icon name="alert" size={16} />
           <span>
             The registry admin has halted this target, so jobs calling it cannot run. You can still withdraw the job's remaining funds or cancel it for a refund.
+          </span>
+        </div>
+      )}
+
+      {isOwner && feeSuggestion && job.fee_per_run < feeSuggestion.breakEvenStroops && (
+        <div className="callout warning" role="status" aria-label="Job fee below keeper cost">
+          <Icon name="alert" size={16} />
+          <span>
+            This job pays {formatAmount(job.fee_per_run)} XLM per run, below the current keeper break-even of {formatAmount(feeSuggestion.breakEvenStroops)} XLM.{" "}
+            <Button size="sm" onClick={() => setDialog("raise-fee")}>
+              Update fee to {formatAmount(feeSuggestion.suggestedStroops)} XLM
+            </Button>
           </span>
         </div>
       )}
@@ -292,6 +323,37 @@ export function JobDetail({ id }: { id: bigint }) {
       {cron && (
         <>
           {isOwner && <EditJobModal open={dialog === "edit"} onClose={() => setDialog(null)} job={job} />}
+          {isOwner && feeSuggestion && (
+            <ConfirmModal
+              open={dialog === "raise-fee"}
+              onClose={() => setDialog(null)}
+              title={`Raise the fee of job #${job.id}?`}
+              description={`Each run will pay ${formatAmount(feeSuggestion.suggestedStroops)} XLM instead of ${formatAmount(job.fee_per_run)} XLM. Nothing else changes.`}
+              action="Update fee"
+              success="Fee updated"
+              send={async () => {
+                // `job.args` are decoded and have lost their types; send them back exactly as stored.
+                const args = await cron.getJobArgs(job.id);
+                if (!args) throw new Error(`Job #${job.id} no longer exists.`);
+                const fee = feeSuggestion.suggestedStroops;
+                return cron.updateJob(job.id, {
+                  function: job.function,
+                  args,
+                  // Calendar jobs store their period but must be sent with interval 0.
+                  interval: job.schedule.tag === "Interval" ? job.interval : 0n,
+                  schedule: job.schedule,
+                  fee_per_run: fee,
+                  // A ceiling below the new base fee would be refused; 0 stays a flat fee.
+                  max_fee_per_run: job.max_fee_per_run !== 0n && job.max_fee_per_run < fee ? fee : job.max_fee_per_run,
+                  max_runs: job.max_runs,
+                  end_at: job.end_at,
+                  resolver: job.resolver,
+                  keepers: job.keepers,
+                  after: job.after,
+                });
+              }}
+            />
+          )}
           <AmountModal
             open={dialog === "fund"}
             onClose={() => setDialog(null)}
@@ -300,6 +362,12 @@ export function JobDetail({ id }: { id: bigint }) {
             action="Add funds"
             success="Funds added"
             send={(amount) => cron.fundJob(job.id, amount)}
+          />
+          <AutoFundingModal
+            open={dialog === "auto-fund"}
+            onClose={() => setDialog(null)}
+            jobId={job.id}
+            send={(amount, belowRuns) => cron.setAutoFunding(job.id, amount, belowRuns)}
           />
           <AmountModal
             open={dialog === "withdraw"}

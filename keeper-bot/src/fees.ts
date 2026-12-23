@@ -30,11 +30,9 @@ export class FeeStrategy {
 
   constructor(
     private readonly source: FeeStatsSource,
-    private readonly options: { percentile?: string; maxFee?: number } = {},
+    private readonly options: { percentile?: Percentile; maxFee?: number } = {},
   ) {
-    const base = (PERCENTILES as readonly string[]).includes(options.percentile ?? "")
-      ? (options.percentile as Percentile)
-      : "p70";
+    const base = options.percentile ?? "p70";
     const escalation: Percentile[] = ["p90", "p95", "p99"];
     const higher = escalation.filter((p) => PERCENTILES.indexOf(p) > PERCENTILES.indexOf(base));
     this.steps = [base, ...higher, "max"];

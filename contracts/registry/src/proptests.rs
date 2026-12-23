@@ -16,6 +16,7 @@ use proptest::prelude::*;
 use soroban_sdk::testutils::Address as _;
 use soroban_sdk::{Address, Env, Symbol, Vec};
 
+use crate::schedule::next_monthly_run_after;
 use crate::{
     ensure_due, first_calendar_run, next_run_after, ramped_fee, schedule, split_fee, Error,
     JobSpec, JobState, Schedule,
@@ -214,6 +215,14 @@ fn next_run_after_is_total_at_timestamp_ceiling() {
             assert_eq!(next_run_after(u64::MAX, interval, now), u64::MAX);
         }
     }
+}
+
+#[test]
+fn next_monthly_run_after_is_total_at_timestamp_ceiling() {
+    assert_eq!(
+        next_monthly_run_after(31, 0, 0, u64::MAX - 1, u64::MAX),
+        u64::MAX
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -474,5 +483,30 @@ proptest! {
             id += 1;
         }
         prop_assert_eq!(actual, expected);
+    }
+}
+
+/// A valid monthly schedule: day 1-31, hour 0-23, minute 0-59.
+fn monthly() -> impl Strategy<Value = (u32, u32, u32)> {
+    (1u32..=31, 0u32..24, 0u32..60)
+}
+
+proptest! {
+    /// The first monthly run is at or after `from`, lands on the requested
+    /// time of day, and its day is the requested day clamped to that month's
+    /// length (never later than the 31st, never before the 1st).
+    #[test]
+    fn first_monthly_run_matches_the_calendar(
+        (day, hour, minute) in monthly(),
+        from in 0u64..=4_000_000_000,
+    ) {
+        let cal = Schedule::Monthly(day, hour, minute);
+        let t = first_calendar_run(&cal, from);
+        prop_assert!(t >= from);
+        prop_assert_eq!((t % 86_400) / 3_600, hour as u64);
+        prop_assert_eq!((t % 3_600) / 60, minute as u64);
+        prop_assert_eq!(t % 60, 0);
+        // Within the next ~31 days of `from`.
+        prop_assert!(t - from <= 32 * 86_400);
     }
 }

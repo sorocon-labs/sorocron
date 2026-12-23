@@ -1,5 +1,5 @@
 //! The registry calls the keeper makes: reads answered by simulation
-//! (`job_count`, `is_due`, `current_fee`, `config`, `keeper_stats`,
+//! (`job_count`, `limits`, `due_jobs`, `is_due`, `current_fee`, `config`, `keeper_stats`,
 //! `get_keeper`) and the transactions `execute_batch` and `stake`, which are
 //! simulated, checked, assembled, signed and sent, from the keeper's account
 //! or from a channel account, plus the `RestoreFootprint` a simulation can
@@ -308,6 +308,29 @@ fn field<'a>(value: &'a ScVal, key: &str) -> Option<&'a ScVal> {
         .map(|e| &e.val)
 }
 
+/// `limits()`'s `max_get_jobs_limit`: how many ids one `due_jobs` call
+/// checks. `None` when it is missing or zero.
+pub fn page_size(limits: &ScVal) -> Option<u32> {
+    match field(limits, "max_get_jobs_limit") {
+        Some(ScVal::U32(n)) if *n > 0 => Some(*n),
+        _ => None,
+    }
+}
+
+/// The job ids in a `due_jobs` result (`Vec<u64>`).
+pub fn job_ids(value: &ScVal) -> Option<Vec<u64>> {
+    let ScVal::Vec(Some(items)) = value else {
+        return None;
+    };
+    items
+        .iter()
+        .map(|v| match v {
+            ScVal::U64(id) => Some(*id),
+            _ => None,
+        })
+        .collect()
+}
+
 /// The registry settings the keeper needs, read once at startup.
 #[derive(Debug, Default, PartialEq)]
 pub struct Settings {
@@ -380,12 +403,20 @@ pub fn keeper_stake(value: &ScVal) -> Option<KeeperStake> {
 pub struct Registry {
     rpc: Client,
     config: Config,
+    /// `due_jobs` page size, read from `limits()` on first use. `None` inside
+    /// means this registry has no usable `limits`/`due_jobs`, so the keeper
+    /// falls back to one `is_due` per job.
+    page: std::sync::OnceLock<Option<u32>>,
 }
 
 impl Registry {
     /// Calls the registry through `rpc`.
     pub fn new(config: Config, rpc: Client) -> Self {
-        Registry { rpc, config }
+        Registry {
+            rpc,
+            config,
+            page: std::sync::OnceLock::new(),
+        }
     }
 
     /// Calls the registry through another RPC endpoint from now on.
@@ -478,6 +509,39 @@ impl Registry {
                 .await?,
             Ok((_, _, ScVal::Bool(true)))
         ))
+    }
+
+    /// How many ids one `due_jobs` call checks: `limits().max_get_jobs_limit`,
+    /// read once. The keeper must step by exactly the contract's own cap:
+    /// a larger step would skip the ids the contract silently cut off.
+    /// `None` when the registry can't say (an older deployment), in which
+    /// case the caller falls back to `is_due` per job.
+    pub async fn due_page_size(&self) -> Result<Option<u32>, Error> {
+        if let Some(page) = self.page.get() {
+            return Ok(*page);
+        }
+        let page = match self.simulate("limits", vec![], MIN_FEE).await? {
+            Ok((_, _, value)) => page_size(&value),
+            Err(_) => None,
+        };
+        Ok(*self.page.get_or_init(|| page))
+    }
+
+    /// The due job ids in `[start, start + limit)`, one simulation.
+    pub async fn due_jobs(&self, start: u64, limit: u32) -> Result<Vec<u64>, Error> {
+        match self
+            .simulate(
+                "due_jobs",
+                vec![ScVal::U64(start), ScVal::U32(limit)],
+                MIN_FEE,
+            )
+            .await?
+        {
+            Ok((_, _, value)) => {
+                job_ids(&value).ok_or_else(|| format!("due_jobs returned {value:?}").into())
+            }
+            Err(e) => Err(e.into()),
+        }
     }
 
     /// The fee a run of `job_id` would pay now (0 when it can't be read).
@@ -715,6 +779,48 @@ fn hex_hash(envelope: &TransactionEnvelope, passphrase: &str) -> Result<String, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn symbol_map(entries: Vec<(&str, ScVal)>) -> ScVal {
+        ScVal::Map(Some(stellar_xdr::ScMap(
+            entries
+                .into_iter()
+                .map(|(k, v)| stellar_xdr::ScMapEntry {
+                    key: ScVal::Symbol(stellar_xdr::ScSymbol(k.try_into().unwrap())),
+                    val: v,
+                })
+                .collect::<Vec<_>>()
+                .try_into()
+                .unwrap(),
+        )))
+    }
+
+    #[test]
+    fn reads_the_due_jobs_page_size_from_limits() {
+        let limits = symbol_map(vec![
+            ("max_batch", ScVal::U32(64)),
+            ("max_get_jobs_limit", ScVal::U32(50)),
+        ]);
+        assert_eq!(page_size(&limits), Some(50));
+        let zero = symbol_map(vec![("max_get_jobs_limit", ScVal::U32(0))]);
+        assert_eq!(page_size(&zero), None);
+        assert_eq!(page_size(&symbol_map(vec![])), None);
+        assert_eq!(page_size(&ScVal::Void), None);
+    }
+
+    #[test]
+    fn reads_due_jobs_ids() {
+        let ids = ScVal::Vec(Some(
+            vec![ScVal::U64(3), ScVal::U64(49)].try_into().unwrap(),
+        ));
+        assert_eq!(job_ids(&ids), Some(vec![3, 49]));
+        assert_eq!(
+            job_ids(&ScVal::Vec(Some(stellar_xdr::ScVec(VecM::default())))),
+            Some(vec![])
+        );
+        let bad = ScVal::Vec(Some(vec![ScVal::U32(3)].try_into().unwrap()));
+        assert_eq!(job_ids(&bad), None);
+        assert_eq!(job_ids(&ScVal::Void), None);
+    }
 
     #[test]
     fn decodes_registry_errors() {

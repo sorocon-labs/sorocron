@@ -173,6 +173,7 @@ await cron.createJob(
 | `pendingAdmin` | admin handover in progress |
 | `stake`, `beginUnbonding`, `withdrawStake`, `execute`, `executeBatch` | keeper functions |
 | `config`, `limits`, `version`, `jobCount`, `getJob`, `getJobs`, `allJobs`, `jobsByOwner`, `getKeeper`, `isDue` | views |
+| `dueJobs(start, limit?)`, `allDueJobs()` | ids of the jobs due now. `dueJobs` checks the ids in `[start, start + limit)`, so a page can be short or empty with more due jobs after it; `allDueJobs` checks every page up to `jobCount()`. Both are empty while the registry is paused |
 | `jobsOf(owner)` | an owner's jobs as `Job` objects in id order: `jobsByOwner`, then `get_job` with at most `JOBS_OF_CONCURRENCY` (10) reads in flight, skipping jobs that no longer exist |
 | `getJobArgs` | a job's arguments as stored (`xdr.ScVal[]`), to pass back to `updateJob` unchanged |
 | `jobExecutions`, `recentExecutions` | one job's runs, newest first, or every job's recent runs, oldest first, from `JobExecuted` events. Both filter by topic on the RPC server and follow pages to the latest ledger; `recentExecutions({ limit })` keeps the newest `limit` runs and sets `truncated` on the result when it dropped older ones |
