@@ -178,11 +178,21 @@ function num(name: string, fallback: number): number {
   return value;
 }
 
+/** A non-negative whole number of stroops from the environment. */
+export function stroops(name: string, fallback: bigint): bigint {
+  const raw = process.env[name];
+  if (raw === undefined || raw === "") return fallback;
+  if (!/^\d+$/.test(raw)) {
+    throw new Error(`${name} must be a whole number of stroops (got ${raw})`);
+  }
+  return BigInt(raw);
+}
+
 /** Keeper node settings from the environment; see .env.example. */
 export const settings = {
   pollIntervalMs: num("POLL_INTERVAL_MS", 10_000),
   minBalanceXlm: num("MIN_BALANCE_XLM", 5),
-  minProfitStroops: BigInt(process.env.MIN_PROFIT_STROOPS ?? "0"),
+  minProfitStroops: stroops("MIN_PROFIT_STROOPS", 0n),
   /** Jobs per execute_batch transaction (registry maximum 20). */
   batchSize: Math.min(20, Math.max(1, num("BATCH_SIZE", 10))),
   metricsPort: num("METRICS_PORT", 0),
