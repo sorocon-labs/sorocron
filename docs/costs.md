@@ -129,6 +129,14 @@ Reading the table:
   testnet cost 1.3 XLM (extending the newly uploaded code and creating v5's
   new entries), against 0.002 XLM for the runs after it. A keeper that insists on profit for every single batch can skip that
   run; the suggested fee's margin covers some of it.
+
+The reference TypeScript keeper now accepts one bounded loss for this known
+rent spike: `MAX_RENT_SUBSIDY_STROOPS` defaults to 2,000,000,000 stroops and
+`RENT_SUBSIDY_INTERVAL_SECONDS` defaults to 24 hours. The allowance is consumed
+only when the simulated batch would otherwise fail the normal profit check; it
+does not bypass the fee check for every run. Set the maximum to `0` to restore
+the strict behavior. Operators should measure the first run after the TTL
+threshold on their network and lower the cap when the observed rent is known.
 - **Batching amortises the fixed cost.** Five jobs in one `execute_batch`
   cost about the same fee as one `execute`, so keepers batch whenever
   several jobs are due. `MAX_BATCH` is 20 jobs, which keeps a full batch of
