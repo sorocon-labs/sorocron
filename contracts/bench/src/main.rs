@@ -25,9 +25,9 @@ mod counter {
         file = "../../target/wasm32v1-none/release/sorocron_example_counter.wasm"
     );
 }
-mod payroll {
+mod flag_resolver {
     soroban_sdk::contractimport!(
-        file = "../../target/wasm32v1-none/release/sorocron_example_payroll.wasm"
+        file = "../../target/wasm32v1-none/release/sorocron_example_flag_resolver.wasm"
     );
 }
 
@@ -108,6 +108,9 @@ fn params(env: &Env, target: &Address) -> registry::JobParams {
 fn run() -> std::vec::Vec<Row> {
     let env = Env::default();
     env.mock_all_auths();
+    // The test host's own bookkeeping outgrows the default limits in a
+    // 20-job batch. Usage is metered the same without them.
+    env.cost_estimate().budget().reset_unlimited();
     env.ledger().set_timestamp(START);
 
     let admin = Address::generate(&env);
@@ -205,27 +208,13 @@ fn run() -> std::vec::Vec<Row> {
     cron.accept_job_owner(&handover_id);
     measure(&env, "propose_job_owner + accept_job_owner", &mut rows);
 
-    // A resolver adds a cross-contract call to the execution path. Payroll's
-    // empty recipient list makes its resolver return false, so this measures
-    // the guarded path without introducing a second transfer workload.
-    let payroll_id = env.register(payroll::WASM, (owner.clone(), token.clone(), INTERVAL));
-    let payroll_params = registry::JobParams {
-        target: payroll_id.clone(),
-        function: Symbol::new(&env, "pay"),
-        args: Vec::new(&env),
-        interval: INTERVAL,
-        schedule: registry::Schedule::Interval,
-        start_at: 0,
-        fee_per_run: FEE,
-        max_fee_per_run: 0,
-        max_runs: 0,
-        end_at: 0,
-        resolver: Some(payroll_id),
-        keepers: None,
-        after: None,
-    };
-    let resolver_id = cron.create_job(&owner, &payroll_params, &(FEE * 10));
-    cron.execute(&keeper, &resolver_id);
+    // The same job with a resolver that says yes: one more cross-contract call.
+    let resolver = env.register(flag_resolver::WASM, (owner.clone(),));
+    flag_resolver::Client::new(&env, &resolver).set_ready(&true);
+    let mut gated = params(&env, &target);
+    gated.resolver = Some(resolver);
+    let gated_id = cron.create_job(&owner, &gated, &(FEE * 10));
+    cron.execute(&keeper, &gated_id);
     measure(&env, "execute (resolver)", &mut rows);
 
     let mut batch = Vec::new(&env);
