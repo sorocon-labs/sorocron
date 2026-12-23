@@ -21,6 +21,8 @@
       "minLength": 1,
       "description": "Secret with STELLAR_SECRET_KEY and optionally CHANNEL_SECRET_KEYS and ALERT_WEBHOOK_URL."
     },
+    "command": { "type": "array", "items": { "type": "string" } },
+    "args": { "type": "array", "items": { "type": "string" } },
     "network": { "type": "string", "enum": ["testnet", "mainnet", "local"] },
     "rpcUrl": { "type": "string", "minLength": 1 },
     "rpcUrls": {

@@ -7,6 +7,10 @@ image:
 # CHANNEL_SECRET_KEYS and ALERT_WEBHOOK_URL. Recommended: manage it with your
 # secret store (External Secrets, Sealed Secrets, Vault) rather than values.
 existingSecret: sorocron-keeper
+# Optional command/args overrides are useful for smoke-testing the chart with
+# a tiny test image; leave empty for the keeper image's entrypoint.
+command: []
+args: []
 
 network: testnet
 rpcUrl: https://soroban-testnet.stellar.org

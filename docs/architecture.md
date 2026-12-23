@@ -199,3 +199,6 @@ The test `guardian_job_keeps_target_contract_from_being_archived` runs this end 
 | 30 | `InvalidSetting` | Protocol fee above 10%, fee ceiling below the base fee, an assigned window over a day, a `min_interval` over 30 days, or a protocol fee without a treasury |
 | 31 | `TooManyKeepers` | Keeper allowlist longer than 10 |
 | 32 | `AwaitingDependency` | The job follows another job that hasn't run again since, or no longer exists |
+| 33 | `NoPendingUpgrade` | `apply_upgrade` or `cancel_upgrade` called without a proposed upgrade |
+| 34 | `UpgradeNotReady` | The proposed upgrade's delay has not elapsed |
+| 35 | `NoPendingOwner` | `accept_job_owner` called without a pending owner |

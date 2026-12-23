@@ -263,6 +263,24 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: TypeScript coverage by workspace (issue #256)
+        run: |
+          : > "$RUNNER_TEMP/typescript-coverage.txt"
+          for workspace in @sorocron/sdk @sorocron/react sorocron-keeper-bot sorocron-app; do
+            echo "### $workspace" | tee -a "$RUNNER_TEMP/typescript-coverage.txt"
+            npm run coverage -w "$workspace" 2>&1 | tee -a "$RUNNER_TEMP/typescript-coverage.txt"
+          done
+          {
+            echo '### TypeScript coverage'
+            echo '```text'
+            cat "$RUNNER_TEMP/typescript-coverage.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: typescript-coverage
+          path: '**/coverage/**'
+          if-no-files-found: error
       # What `npm publish` would ship for the SDK and React hooks (#115).
       - name: Check the npm packages
         run: node scripts/prepare-npm.mjs
@@ -300,6 +318,8 @@ jobs:
             './**/*.md'
           fail: true
       - run: mdbook build book
+      - name: Registry error table matches the contract (issue #249)
+        run: node scripts/check-error-docs.mjs
 
   keeper-rs:
     name: Rust keeper (fmt, clippy, test)
@@ -381,6 +401,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: azure/setup-helm@v4
+      - uses: helm/kind-action@v1.12.0
       - name: values.schema.json accepts the defaults and rejects bad values (issue #241)
         run: |
           helm lint deploy/helm/sorocron-keeper
@@ -506,6 +527,25 @@ jobs:
           done
           grep -q 'release: kube-prometheus-stack' optional.yaml
           grep -q 'port: 8000' optional.yaml
+      - name: Render chart values against Kubernetes schemas (issue #246)
+        run: |
+          cat > schema-values.yaml <<'EOF'
+          metrics:
+            serviceMonitor: { enabled: true }
+          EOF
+          for values in /dev/null schema-values.yaml optional-policies.yaml; do
+            helm template keeper deploy/helm/sorocron-keeper -f "$values" | \
+              docker run --rm -i ghcr.io/yannh/kubeconform:v0.7.0 \
+                -strict -ignore-missing-schemas -kubernetes-version 1.30.0 -summary -
+          done
+      - name: Install chart on kind and start the pod (issue #246)
+        run: |
+          kubectl create secret generic sorocron-keeper --from-literal=STELLAR_SECRET_KEY=smoke-test
+          helm install keeper deploy/helm/sorocron-keeper \
+            --set image.repository=busybox --set image.tag=1.36 \
+            --set 'command={/bin/sh,-c}' --set 'args={sleep 90}'
+          kubectl wait --for=jsonpath='{.status.phase}'=Running pod -l app.kubernetes.io/instance=keeper --timeout=90s
+          kubectl get pods -l app.kubernetes.io/instance=keeper -o wide
 
   systemd-units:
     name: systemd units verify

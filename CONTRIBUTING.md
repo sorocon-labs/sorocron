@@ -206,10 +206,12 @@ under `[Unreleased]`.
 
 ## Releasing
 
-Maintainers: move the `[Unreleased]` entries in `CHANGELOG.md` under the new
-version, merge, then tag `vX.Y.Z` on `main`. The release workflow builds the
-release WASM, publishes the keeper image and the npm packages, and redeploys
-testnet.
+Maintainers: merge the `[Unreleased]` entries, then tag `vX.Y.Z` on `main`. The
+release workflow uses that section verbatim as the GitHub release body and
+opens a PR moving it under the tagged version (with a fresh empty
+`[Unreleased]` section). It also builds the release WASM, publishes the keeper
+image and npm packages, and redeploys testnet. Review and merge the changelog
+PR before starting the next release.
 
 ## License
 
