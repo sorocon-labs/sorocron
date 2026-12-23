@@ -32,6 +32,12 @@ spec:
         - name: keeper
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- with .Values.command }}
+          command: {{ toJson . }}
+          {{- end }}
+          {{- with .Values.args }}
+          args: {{ toJson . }}
+          {{- end }}
           env:
             - { name: STELLAR_NETWORK, value: {{ .Values.network | quote }} }
             - { name: STELLAR_RPC_URL, value: {{ .Values.rpcUrl | quote }} }
