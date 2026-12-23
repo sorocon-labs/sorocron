@@ -32,7 +32,11 @@ keeper:
 
 metrics:
   port: 9464
-  serviceMonitor: false   # set true with the Prometheus Operator
+  # Lets the Prometheus Operator scrape the keeper; needs its CRDs installed.
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    labels: {}   # added to the ServiceMonitor, e.g. release: prometheus, if your Prometheus selects by label
 
 resources:
   requests: { cpu: 50m, memory: 128Mi }
