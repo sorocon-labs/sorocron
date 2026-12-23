@@ -231,6 +231,8 @@ A `stellar contract invoke` example for every registry function is in [docs/cli.
 
 `JobParams`: `target`, `function`, `args`, `schedule` (`Interval`, `Daily(hour, minute)` or `Weekly(weekday, hour, minute)`, UTC), `interval` (seconds; `0` for calendar schedules), `start_at` (unix time, `0` = now), `fee_per_run`, `max_fee_per_run` (`0` = flat fee), `max_runs` (`0` = unlimited), `end_at` (unix time, `0` = never), `resolver`, `after` (a job to follow) and `keepers` (an allowlist), the last three optional.
 
+`limits()` returns `max_get_jobs_limit`, `max_batch`, `max_job_keepers`, `max_active_keepers`, `max_grace_period`, `max_unbonding_epoch` and `max_bps`. `max_active_keepers` is `0`, which means the rotation has no cap.
+
 A resolver is any contract exposing `should_run(job_id: u64) -> bool`. The full interface of every contract, as generated from the built WASM, is in [`contracts/interfaces`](contracts/interfaces); CI fails if it changes without the snapshot being updated.
 
 ### Executor
