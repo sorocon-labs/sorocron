@@ -249,6 +249,26 @@ export class SoroCron {
     return (await Promise.all(pages)).flat();
   }
 
+  /**
+   * Ids of the jobs in `[start, start + limit)` that are due now. `limit`
+   * counts the ids checked, not the ids returned, so a short or empty page
+   * doesn't mean there are no more. Empty while the registry is paused.
+   */
+  async dueJobs(start: bigint, limit?: number): Promise<bigint[]> {
+    return this.read("due_jobs", { start, limit: limit ?? (await this.pageSize()) });
+  }
+
+  /** Ids of every job due now, in id order, checking a page of ids at a time up to `jobCount()`. */
+  async allDueJobs(): Promise<bigint[]> {
+    const count = await this.jobCount();
+    const pageSize = await this.pageSize();
+    const pages: Promise<bigint[]>[] = [];
+    for (let start = 0n; start < count; start += BigInt(pageSize)) {
+      pages.push(this.dueJobs(start, pageSize));
+    }
+    return (await Promise.all(pages)).flat();
+  }
+
   async jobsByOwner(owner: string): Promise<bigint[]> {
     if (typeof this.client["jobs_by_owner_page"] !== "function") {
       return this.read("jobs_by_owner", { owner });
