@@ -4,6 +4,7 @@ import { Address, Badge, Card, Facts, PageHeader, Skeleton } from "../components
 import type { NetworkConfig } from "@sorocron/sdk";
 import { useNetwork } from "../state/network";
 import { DOCS_URL, REPO_URL, useRegistry } from "../state/registry";
+import { RegistryAdmin } from "./RegistryAdmin";
 
 type Row = [string, React.ReactNode, string];
 
@@ -130,6 +131,8 @@ export function Registry() {
             )}
           </p>
         </Card>
+
+        <RegistryAdmin />
 
         <Card title="Contracts" className="span-3">
           <div className="table compact" role="table" aria-label="Contracts">

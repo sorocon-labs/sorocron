@@ -1867,6 +1867,41 @@ a.list-row:hover {
   right: 10px;
 }
 
+/* ---- registry admin ------------------------------------------------------ */
+
+.admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.admin-note {
+  margin-top: 0;
+}
+.admin-output {
+  display: grid;
+  gap: 16px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.admin-xdr {
+  height: auto;
+  min-height: 92px;
+  padding: 10px 12px;
+  resize: vertical;
+  background: var(--sunken);
+  line-height: 1.5;
+  word-break: break-all;
+}
+.admin-steps {
+  margin-top: 0;
+}
+.admin-steps ol {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+
 /* ---- modal ------------------------------------------------------------- */
 
 .modal-root {

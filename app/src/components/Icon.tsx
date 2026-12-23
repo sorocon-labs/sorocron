@@ -12,6 +12,7 @@ const PATHS = {
   clock: "M10 17.5a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15ZM10 6v4l2.5 1.5",
   wallet: "M3 6.5h14v9H3zM3 6.5 13 3.5v3M13.5 11h.01",
   copy: "M7 7h9v9H7zM4 13V4h9",
+  download: "M10 3.5v9M6.5 9.5 10 13l3.5-3.5M4 15.5h12",
   check: "M4.5 10.5 8 14l7.5-8",
   close: "M5 5l10 10M15 5 5 15",
   chevronDown: "M5.5 8 10 12.5 14.5 8",

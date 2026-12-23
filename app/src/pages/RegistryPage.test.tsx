@@ -12,8 +12,12 @@ vi.mock("../state/registry", async () => {
     DOCS_URL: "https://docs.example/",
     REPO_URL: "https://github.com/sorocon-labs/sorocron",
     useRegistry: () => state.registry,
+    describe: (err: unknown) => String(err),
   };
 });
+vi.mock("../state/wallet", () => ({
+  useWallet: () => ({ account: undefined, promptConnect: vi.fn() }),
+}));
 
 const config: Config = {
   admin: OWNER,
