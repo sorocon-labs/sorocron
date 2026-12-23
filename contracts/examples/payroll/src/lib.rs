@@ -186,6 +186,8 @@ impl Payroll {
 
 #[cfg(test)]
 mod test {
+    extern crate std;
+
     use super::{
         Error, Payroll, PayrollClient, PayrollPaid, Recipient, RecipientsSet, MAX_RECIPIENTS,
     };

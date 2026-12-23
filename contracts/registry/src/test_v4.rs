@@ -504,7 +504,7 @@ fn monthly_runs_on_the_right_day_for_two_years() {
         }
     }
     assert_eq!(expected_runs, 24);
-    assert_eq!(s.cron.get_job(&id).unwrap().runs as u32, 24);
+    assert_eq!(s.cron.get_job(&id).unwrap().runs, 24);
 }
 
 #[test]

@@ -339,6 +339,7 @@ jobs:
           args: >-
             --offline --no-progress --include-fragments
             --exclude-path 'book/SUMMARY\.md'
+            --exclude-path 'node_modules'
             './**/*.md'
           fail: true
       - run: mdbook build book

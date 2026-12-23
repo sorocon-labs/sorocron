@@ -73,7 +73,7 @@ def job_update_scval(
 
 
 class SoroCron:
-    """Reads need no key. Writes are signed with `secret_key` and return once
+    """Reads need no key on testnet and mainnet. Writes are signed with `secret_key` and return once
     the transaction succeeds. All amounts are in stroops.
 
     Job arguments are `stellar_sdk.scval` values, for example
@@ -101,7 +101,9 @@ class SoroCron:
         return self.keypair.public_key
 
     def _invoke(self, method: str, args: Sequence[xdr.SCVal], send: bool) -> Any:
-        options: dict[str, Any] = {}
+        # Without a key, reads are simulated from the SDK's null account. It exists
+        # on testnet and mainnet but not on a fresh local network.
+        options: dict[str, Any] = {"source": self.public_key} if self.keypair else {}
         if send:
             options = {"source": self.public_key, "signer": self.keypair}
         try:
