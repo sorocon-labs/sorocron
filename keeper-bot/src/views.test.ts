@@ -131,4 +131,26 @@ describe("--json output (#114)", () => {
     expect(view.config).toMatchObject({ admin: "GADMIN", min_stake: "10000000", unbonding_period: "3600" });
     expect(printed(registryView("CREG", 4, 0n, config))).toMatchObject({ upgrade_delay: null, pending_upgrade: null });
   });
+
+  it("registry: executor, tokens and limits, with null limits before v6 (#405)", () => {
+    const limits = {
+      max_get_jobs_limit: 100,
+      max_batch: 20,
+      max_job_keepers: 10,
+      max_active_keepers: 200,
+      max_grace_period: 86_400n,
+      max_unbonding_epoch: 604_800n,
+      max_bps: 10_000,
+    };
+    expect(printed(registryView("CREG", 7, 2n, config, 3_600n, undefined, limits))).toMatchObject({
+      executor: "CEXEC",
+      fee_token: "CXLM",
+      stake_token: "CXLM",
+      limits: { max_get_jobs_limit: 100, max_batch: 20, max_job_keepers: 10, max_grace_period: "86400" },
+    });
+    expect(printed(registryView("CREG", 5, 0n, { ...config, executor: null }))).toMatchObject({
+      executor: null,
+      limits: null,
+    });
+  });
 });

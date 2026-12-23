@@ -285,19 +285,29 @@ keeper holds less, for example on first start.
 ### Registry
 
 ```bash
-npm run cli -- registry               # configuration, fees, windows, version
+npm run cli -- registry               # configuration, tokens, limits, fees, windows, version
 ```
 
 ```text
-Registry              CDOAY...TRGQ5W (interface v4)
+Registry              CDOAY...TRGQ5W (interface v7)
 Status                running
 Jobs created          2
+Executor              CBX7K...4MZQ
+Fee token             CDLZF...CYSC
+Stake token           CDLZF...CYSC
+Limits                batch 20, 10 keepers per job, page size 50
 Minimum stake         1 XLM
 Unbonding             1h
 Protocol fee          none
 Assigned windows      off
 Pause after failures  3
+Upgrade delay         7d
+Pending upgrade       none
 ```
+
+`--json` adds `executor`, `fee_token`, `stake_token` and the full `limits()`
+object. Registries before interface v6 have no `limits()`: the text says
+"not reported" and the JSON has `limits: null`.
 
 ## Deploying your own copy
 
