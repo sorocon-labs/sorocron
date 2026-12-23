@@ -1729,7 +1729,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "stellar-rpc-client",
- "stellar-strkey 0.0.18",
+ "stellar-strkey 1.0.1",
  "stellar-xdr",
  "tokio",
 ]
@@ -1790,6 +1790,18 @@ name = "stellar-strkey"
 version = "0.0.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0f34ff61c0ca6f1c2b4169e8d1633417bd9225f58b6175e4e317204565d16277"
+dependencies = [
+ "crate-git-revision 0.0.9",
+ "data-encoding",
+ "heapless",
+ "zeroize",
+]
+
+[[package]]
+name = "stellar-strkey"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "88954acefa65d1b274528e3d5384917ec6c862b3d4d20c9929272e7119117aa9"
 dependencies = [
  "crate-git-revision 0.0.9",
  "data-encoding",
