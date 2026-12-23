@@ -12,6 +12,25 @@ vi.mock("@sorocron/sdk", async (original) => ({
   SoroCron: { connect },
 }));
 
+vi.mock("@creit.tech/stellar-wallets-kit", () => ({
+  StellarWalletsKit: {
+    init: vi.fn(),
+    getNetwork: vi.fn().mockResolvedValue({ networkPassphrase: "" }),
+    signTransaction: vi.fn(),
+    setWallet: vi.fn(),
+    getAddress: vi.fn().mockResolvedValue({ address: "" }),
+    fetchAddress: vi.fn().mockResolvedValue({ address: "" }),
+    disconnect: vi.fn(),
+    authModal: vi.fn(),
+    selectedModule: {},
+  },
+  Networks: { TESTNET: "TESTNET", STANDALONE: "STANDALONE" },
+}));
+
+vi.mock("@creit.tech/stellar-wallets-kit/modules/utils", () => ({
+  defaultModules: () => [],
+}));
+
 const OTHER_REGISTRY = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 const DEPLOYMENT = {
   registry: "CBYUUVNSCHQ7Q4X5XCPOP76UBDEXA6LO54F27LLXAZH5VMNXIN73MB7W",

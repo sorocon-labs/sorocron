@@ -20,7 +20,6 @@ export function ConnectModal({ open, onClose }: { open: boolean; onClose: () => 
     if (open) setError(undefined);
   }, [open]);
 
-  const missing = error?.includes("isn't installed");
   return (
     <Modal
       open={open}
@@ -28,55 +27,49 @@ export function ConnectModal({ open, onClose }: { open: boolean; onClose: () => 
       locked={busy}
       size="sm"
       title="Connect a wallet"
-      description="SoroCron uses Freighter to sign transactions. Your keys never leave the extension."
+      description="SoroCron uses Stellar Wallets Kit to sign transactions. Choose Freighter, xBull, Albedo or Lobstr. Your keys never leave your wallet."
       footer={
-        missing ? (
-          <a className="btn btn-primary" href="https://www.freighter.app" target="_blank" rel="noreferrer">
-            Install Freighter <Icon name="external" size={14} />
-          </a>
-        ) : (
-          <Button
-            variant="primary"
-            data-autofocus
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              setError(undefined);
-              try {
-                await connect();
-                onClose();
-              } catch (err) {
-                setError(describe(err));
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            {busy ? "Waiting for Freighter…" : "Connect Freighter"}
-          </Button>
-        )
+        <Button
+          variant="primary"
+          data-autofocus
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            setError(undefined);
+            try {
+              await connect();
+              onClose();
+            } catch (err) {
+              setError(describe(err));
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {busy ? "Waiting for wallet…" : "Choose a wallet"}
+        </Button>
       }
     >
       <ol className="steps-list">
         {network.name === "local" ? (
           <li>
-            Open Freighter and switch to your local network: a custom network with RPC <span className="mono">{network.rpcUrl}</span> and the
+            In your wallet, add or switch to the local network: a custom network with RPC <span className="mono">{network.rpcUrl}</span> and the
             standalone passphrase.
           </li>
         ) : (
           <li>
-            Open Freighter and switch the network to <strong>{network.label}</strong>.
+            In your wallet, switch the network to <strong>{network.label}</strong>.
           </li>
         )}
         <li>Fund the account with test XLM from Friendbot if it's new.</li>
-        <li>Approve the connection request.</li>
+        <li>Pick a wallet in the picker and approve the connection request.</li>
       </ol>
       {error && (
         <div className="tx-status tx-error" role="alert">
           <Icon name="alert" />
           <div>
-            <strong>{missing ? "Freighter not found" : "Couldn't connect"}</strong>
-            <span>{missing ? "Install the extension, then reload this page." : error}</span>
+            <strong>Couldn't connect</strong>
+            <span>{error}</span>
           </div>
         </div>
       )}

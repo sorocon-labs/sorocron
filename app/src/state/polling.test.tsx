@@ -37,7 +37,7 @@ vi.mock("@sorocron/sdk", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@sorocron/sdk")>();
   return { ...actual, SoroCron: { connect: async () => mock.client } };
 });
-vi.mock("@stellar/freighter-api", () => ({ signTransaction: vi.fn() }));
+vi.mock("./wallet-kit", () => ({ checkWalletNetwork: vi.fn(), signTx: vi.fn() }));
 vi.mock("./network", async () => {
   const { TESTNET } = await import("@sorocron/sdk");
   return { useNetwork: () => ({ network: TESTNET }), networkKey: () => "testnet" };

@@ -23,6 +23,8 @@
   },
   "overrides": {
     "axios": "1.22.0",
-    "semver": "7.8.6"
+    "semver": "7.8.6",
+    "es-toolkit": "1.54.0",
+    "zod": "4.6.7"
   }
 }

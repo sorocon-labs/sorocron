@@ -35,7 +35,7 @@ SoroCron replaces those servers with an open network:
 | 🚨 **Safe administration** | Emergency pause that never blocks exits; two-step admin handover; upgrades announced on-chain and delayed until keepers can unbond and leave |
 | 🤖 **Keepers in TypeScript and Rust** | Event-indexed job tracking, channel accounts, fee bidding, webhook alerts and Prometheus metrics; Docker, systemd, Kubernetes and Helm ([guide](docs/guides/keeper-deployment.md)) |
 | ⌨️ **CLI** | Create and manage jobs, stake and check keeper status from the terminal ([`keeper-bot`](keeper-bot/README.md)) |
-| 🖥️ **Web dashboard** | Browse jobs, schedule and manage your own with Freighter, stake as a keeper ([`app/`](app)) |
+| 🖥️ **Web dashboard** | Browse jobs, schedule and manage your own with Freighter, xBull, Albedo or Lobstr, stake as a keeper ([`app/`](app)) |
 | 🧰 **TypeScript SDK and React hooks** | Typed client, schedule and argument builders, readable errors, event reading ([`@sorocron/sdk`](packages/sdk), [`@sorocron/react`](packages/react)) |
 | 📚 **Docs, tutorials and examples** | A [documentation site](https://sorocon-labs.github.io/sorocron/docs/), DCA and limit-order tutorials, and 14 example contracts ([`contracts/examples`](contracts/examples)) |
 
@@ -266,7 +266,7 @@ keeper-bot/                TypeScript keeper node, CLI, and deploy/demo scripts
 keeper-rs/                 standalone keeper in Rust
 packages/sdk/              @sorocron/sdk, typed TypeScript client
 packages/react/            @sorocron/react, React hooks over the SDK
-app/                       web dashboard (Vite + React + Freighter)
+app/                       web dashboard (Vite + React + Stellar Wallets Kit)
 book/                      documentation site (mdBook) built from docs/
 deploy/                    systemd, Kubernetes and Helm files for keepers
 deployments/               deployed contract addresses per network
