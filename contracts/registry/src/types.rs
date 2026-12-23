@@ -49,6 +49,8 @@ pub enum Schedule {
     Daily(u32, u32),
     /// Every week on `(weekday, hour, minute)`, with Monday as weekday `0`.
     Weekly(u32, u32, u32),
+    // Day 1–31; days past the end of a month clamp to that month's last day.
+    Monthly(u32, u32, u32),
 }
 
 /// Input to `create_job`.

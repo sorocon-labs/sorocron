@@ -1323,7 +1323,13 @@ fn run_job(
     state.runs = state.runs.saturating_add(1);
     state.leader_runs = leader_runs;
     state.balance -= fee;
-    state.next_run = next_run_after(state.next_run, spec.interval, now);
+    state.next_run = match &spec.schedule {
+        Schedule::Monthly(day, hour, minute) => {
+            schedule::next_monthly_run_after(*day, *hour, *minute, state.next_run, now)
+        }
+        _ => next_run_after(state.next_run, spec.interval, now),
+    };
+
     if success {
         state.failures = 0;
     } else {

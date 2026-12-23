@@ -284,6 +284,7 @@ pub enum Schedule {
     Interval,
     Daily(u32, u32),
     Weekly(u32, u32, u32),
+    Monthly(u32, u32, u32),
 }
 #[soroban_sdk::contracterror]
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd)]

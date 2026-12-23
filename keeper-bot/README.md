@@ -204,6 +204,10 @@ npm run cli -- jobs create --target C... --function payroll --daily 12:00 \
 npm run cli -- jobs create --target C... --function rebalance --weekly mon@09:30 \
   --resolver C... --fee 0.2
 
+# On the 1st at 09:00 UTC (days past month end run on the final day)
+npm run cli -- jobs create --target C... --function payroll --monthly 1@09:00 \
+  --fee 0.2 --runs 12
+
 # Run once after each run of job 7 (harvest, then compound)
 npm run cli -- jobs create --target C... --function compound --every 1h --after 7 --fee 0.1
 

@@ -16,17 +16,56 @@ pub fn schedule_is_valid(schedule: &Schedule) -> bool {
         Schedule::Interval => true,
         Schedule::Daily(hour, minute) => hour < 24 && minute < 60,
         Schedule::Weekly(weekday, hour, minute) => weekday < 7 && hour < 24 && minute < 60,
+        Schedule::Monthly(day, hour, minute) => (1..=31).contains(&day) && hour < 24 && minute < 60,
     }
 }
 
-/// Seconds between runs of a calendar schedule: a day or a week. `None`
-/// for `Interval`, whose period is the job's own `interval`.
+/// Seconds between runs of a calendar schedule: a day or a week. For
+/// `Monthly` this is the shortest possible month (28 days), since the period
+/// varies; `next_monthly_run_after` computes the real next run. `None` for
+/// `Interval`, whose period is the job's own `interval`.
 pub fn calendar_period(schedule: &Schedule) -> Option<u64> {
     match schedule {
         Schedule::Interval => None,
         Schedule::Daily(..) => Some(DAY),
         Schedule::Weekly(..) => Some(WEEK),
+        Schedule::Monthly(..) => Some(28 * DAY),
     }
+}
+
+/// Next monthly run strictly after `now`, given a run scheduled at
+/// `scheduled` on `(day, hour, minute)`. Advances month by month from
+/// `scheduled`'s month until the run is after `now`, so a job that is a
+/// whole month late skips the missed month rather than firing twice.
+/// Saturates at `u64::MAX`.
+pub fn next_monthly_run_after(day: u32, hour: u32, minute: u32, scheduled: u64, now: u64) -> u64 {
+    let target_tod = hour as u64 * 3_600 + minute as u64 * 60;
+    let (scheduled_year, scheduled_month, _) = civil_from_days((scheduled / DAY) as i64);
+    let (year, month) = next_month(scheduled_year, scheduled_month);
+    let run = monthly_date_timestamp(day, target_tod, year, month);
+    if run > now || run == u64::MAX {
+        return run;
+    }
+    let (now_year, now_month, _) = civil_from_days((now / DAY) as i64);
+    let run = monthly_date_timestamp(day, target_tod, now_year, now_month);
+    if run > now || run == u64::MAX {
+        run
+    } else {
+        let (year, month) = next_month(now_year, now_month);
+        monthly_date_timestamp(day, target_tod, year, month)
+    }
+}
+
+fn next_month(year: i64, month: u32) -> (i64, u32) {
+    if month == 12 {
+        (year + 1, 1)
+    } else {
+        (year, month + 1)
+    }
+}
+
+fn monthly_date_timestamp(day: u32, time: u64, year: i64, month: u32) -> u64 {
+    monthly_timestamp(year, month, day.min(days_in_month(year, month)), time)
 }
 
 /// Position of the calendar's time within its period, in seconds from the
@@ -41,12 +80,41 @@ fn calendar_offset(schedule: &Schedule) -> u64 {
                 + hour as u64 * 3_600
                 + minute as u64 * 60
         }
+        // Unused: `first_calendar_run` handles Monthly separately.
+        Schedule::Monthly(..) => 0,
     }
+}
+
+/// First time at or after `from` on `day` (clamped to the month's last day)
+/// at `hour:minute` UTC, monthly.
+fn first_monthly_run(day: u32, hour: u32, minute: u32, from: u64) -> u64 {
+    let from_days = (from / DAY) as i64;
+    let (year, month, _) = civil_from_days(from_days);
+    let target_tod = hour as u64 * 3_600 + minute as u64 * 60;
+
+    let this_day = day.min(days_in_month(year, month));
+    let this_run = monthly_timestamp(year, month, this_day, target_tod);
+    if this_run >= from {
+        return this_run;
+    }
+
+    let (ny, nm) = next_month(year, month);
+    monthly_date_timestamp(day, target_tod, ny, nm)
+}
+
+fn monthly_timestamp(year: i64, month: u32, day: u32, time: u64) -> u64 {
+    (days_from_civil(year, month, day) as u64)
+        .checked_mul(DAY)
+        .and_then(|v| v.checked_add(time))
+        .unwrap_or(u64::MAX)
 }
 
 /// The first time at or after `from` that matches a calendar schedule.
 /// For `Interval` this is simply `from`.
 pub fn first_calendar_run(schedule: &Schedule, from: u64) -> u64 {
+    if let Schedule::Monthly(day, hour, minute) = *schedule {
+        return first_monthly_run(day, hour, minute, from);
+    }
     let Some(period) = calendar_period(schedule) else {
         return from;
     };
@@ -128,4 +196,47 @@ pub fn unbonding_release(now: u64, period: u64, epoch: u64) -> u64 {
         Some(epochs) => epochs.saturating_add(1).saturating_mul(epoch),
     };
     start.saturating_add(period)
+}
+
+/// Days since 1970-01-01 for a civil date (year, month 1-12, day 1-31).
+/// Howard Hinnant's algorithm; valid for all years, no allocations.
+fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+    let y = year - if month <= 2 { 1 } else { 0 };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400; // [0, 399]
+    let m = month as i64;
+    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + day as i64 - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// Inverse of `days_from_civil`: (year, month 1-12, day 1-31).
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097; // [0, 146096]
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = mp + if mp < 10 { 3 } else { -9 };
+    (y + if m <= 2 { 1 } else { 0 }, m as u32, d as u32)
+}
+
+/// Number of days in `month` (1-12) of `year`, Gregorian leap rules.
+fn days_in_month(year: i64, month: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+            if leap {
+                29
+            } else {
+                28
+            }
+        }
+        _ => 0,
+    }
 }
