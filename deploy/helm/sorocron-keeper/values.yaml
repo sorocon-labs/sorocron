@@ -16,6 +16,7 @@ rpcUrls: []
 registry: ""          # defaults to the deployment bundled in the image
 
 keeper:
+  implementation: typescript
   pollIntervalMs: 10000
   batchSize: 10
   feePercentile: p70
