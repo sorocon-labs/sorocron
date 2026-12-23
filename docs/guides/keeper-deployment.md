@@ -89,7 +89,7 @@ sudo systemctl enable --now sorocron-keeper
 journalctl -u sorocron-keeper -f
 ```
 
-The unit restarts the keeper after a crash or a non-zero exit (`Restart=on-failure`), but not after a clean `systemctl stop`. It stops retrying after 5 failures in 10 minutes, which usually means bad configuration or an unfunded account; check `journalctl`. CI runs `systemd-analyze verify` on every unit in `deploy/systemd/` (`scripts/verify-systemd-units.sh`).
+The unit restarts the keeper after a crash or a non-zero exit (`Restart=on-failure`), but not after a clean `systemctl stop`. It stops retrying after 5 failures in 10 minutes, which usually means bad configuration or an unfunded account; check `journalctl`. The unit and `sorocron-job-monitor.service` carry the same sandbox as the Rust unit. Node needs three exceptions: `AF_UNIX` and `AF_NETLINK` in `RestrictAddressFamilies` for name lookups, `pkey_alloc` outside `@system-service`, and `MemoryDenyWriteExecute=false` because V8's JIT writes and then runs code. CI runs `systemd-analyze verify` on every unit in `deploy/systemd/` (`scripts/verify-systemd-units.sh`).
 
 For the Rust keeper, use [`deploy/systemd/sorocron-keeper-rs.service`](../../deploy/systemd/sorocron-keeper-rs.service) with the same `keeper.env`. Its header has the build and install steps. Enable only one of the two units per key.
 

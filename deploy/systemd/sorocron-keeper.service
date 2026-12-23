@@ -47,14 +47,28 @@ ProtectSystem=strict
 ProtectHome=true
 ProtectKernelTunables=true
 ProtectKernelModules=true
+ProtectKernelLogs=true
 ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
 RestrictSUIDSGID=true
+RestrictNamespaces=true
+RestrictRealtime=true
+# AF_UNIX and AF_NETLINK are needed for DNS/NSS lookups and interface
+# enumeration; the Rust unit only needs AF_INET AF_INET6.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 LockPersonality=true
+# Node's V8 JIT needs writable and executable memory.
 MemoryDenyWriteExecute=false
 ReadOnlyPaths=/opt/sorocron
 CapabilityBoundingSet=
 AmbientCapabilities=
 SystemCallArchitectures=native
+# pkey_alloc is not in @system-service, but V8 calls it for memory
+# protection keys.
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallFilter=pkey_alloc
 
 [Install]
 WantedBy=multi-user.target
