@@ -36,7 +36,7 @@ import { EXPLORER, connect, keypairFromEnv, networkConfig } from "./config.js";
 import { details, table } from "./format.js";
 import { loadJobsForList } from "./listJobs.js";
 import { OwnerWatch } from "./ownerAlerts.js";
-import { parseArgSpec, parseDaily, parseDuration, parseStatus, parseTime, parseWeekly } from "./parse.js";
+import { parseArgSpec, parseDaily, parseDuration, parseMonthly, parseStatus, parseTime, parseWeekly } from "./parse.js";
 import { settleInChunks } from "./settle.js";
 import { planTopUp } from "./topup.js";
 import { describeChanges, jobUpdate, parseUpdateOptions, type UpdateOptions } from "./jobUpdate.js";
@@ -179,6 +179,7 @@ jobs
   .option("--every <duration>", "run every interval, e.g. 30s, 15m, 1h, 1d")
   .option("--daily <HH:MM>", "run daily at this UTC time")
   .option("--weekly <day@HH:MM>", "run weekly, e.g. mon@09:30 (UTC)")
+  .option("--monthly <day@HH:MM>", "run monthly, e.g. 1@09:00 (UTC)")
   .requiredOption("--fee <xlm>", "fee per run, paid to the keeper")
   .option("--max-fee <xlm>", "let the fee rise to this when a run is late")
   .option("--runs <n>", "runs to prepay", "10")
@@ -190,15 +191,15 @@ jobs
   .option("--keeper <address>", "only this keeper may run it (repeatable)", (v, all: string[]) => [...all, v], [])
   .option("--dry-run", "simulate create_job and print the parameters, schedule, deposit and fee; send nothing")
   .action(async (o) => {
-    const kinds = [o.every, o.daily, o.weekly].filter(Boolean).length;
-    if (kinds !== 1) throw new Error("Pass exactly one of --every, --daily or --weekly.");
+    const kinds = [o.every, o.daily, o.weekly, o.monthly].filter(Boolean).length;
+    if (kinds !== 1) throw new Error("Pass exactly one of --every, --daily, --weekly or --monthly.");
     const fee = parseAmount(o.fee);
     const params: JobParams = {
       target: o.target,
       function: o.function,
       args: (o.arg as string[]).map(parseArgSpec),
       interval: o.every ? parseDuration(o.every) : 0n,
-      schedule: o.daily ? parseDaily(o.daily) : o.weekly ? parseWeekly(o.weekly) : schedule.interval(),
+      schedule: o.daily ? parseDaily(o.daily) : o.weekly ? parseWeekly(o.weekly) : o.monthly ? parseMonthly(o.monthly) : schedule.interval(),
       start_at: o.start ? parseTime(o.start) : 0n,
       fee_per_run: fee,
       max_fee_per_run: o.maxFee ? parseAmount(o.maxFee) : 0n,

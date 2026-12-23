@@ -10,8 +10,8 @@ import type { xdr } from "@stellar/stellar-sdk";
 export type Schedule =
   | { tag: "Interval"; values?: undefined }
   | { tag: "Daily"; values: readonly [hour: number, minute: number] }
-  | { tag: "Weekly"; values: readonly [weekday: number, hour: number, minute: number] };
-
+  | { tag: "Weekly"; values: readonly [weekday: number, hour: number, minute: number] }
+  | { tag: "Monthly"; values: readonly [day: number, hour: number, minute: number] };
 export interface Config {
   admin: string;
   fee_token: string;

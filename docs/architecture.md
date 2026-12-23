@@ -56,10 +56,10 @@ Every read and write of a persistent entry extends its TTL (30 days), so active 
 
 ## Scheduling
 
-- A job's `schedule` is `Interval` (every `interval` seconds), `Daily(hour, minute)` or `Weekly(weekday, hour, minute)` in UTC, with Monday as weekday `0`. Calendar schedules must pass `interval = 0`; their stored interval is a day or a week.
+- A job's `schedule` is `Interval` (every `interval` seconds), `Daily(hour, minute)`, `Weekly(weekday, hour, minute)` or `Monthly(day, hour, minute)` in UTC, with Monday as weekday `0`. Monthly days past the end of a month clamp to its final day. Calendar schedules must pass `interval = 0`; their stored interval is a day, a week or 28 days for monthly schedules.
 - `next_run` starts at `max(start_at, now)`, or for calendar schedules at the first matching time at or after it.
 - A job is **due** when it is active, `max_runs` isn't reached, `end_at` (if set) hasn't passed, its balance covers one base fee, `now >= next_run`, its target isn't halted, and its resolver (if any) returns `true`.
-- After a run, `next_run` moves to the next point on the job's grid (`first_run + k * interval`) that is after `now`. Missed runs are skipped instead of firing back-to-back, and calendar jobs never drift: a daily 12:00 job stays at 12:00 however late a keeper was.
+- After a run, `next_run` moves to the next scheduled point after `now`. Missed runs are skipped instead of firing back-to-back, and calendar jobs never drift: a daily 12:00 job stays at 12:00 and a monthly job keeps its requested day (clamped to month end), however late a keeper was.
 - `end_at` is an optional Unix timestamp (`0` means never) after which the job stops being due. Once `now >= end_at`, `execute` fails with `JobExpired`; the job can still be cancelled or have its balance withdrawn.
 
 Computation is integer-only. The schedule math lives in `contracts/registry/src/schedule.rs` and is property-tested for midnight boundaries, weekday alignment, missed runs and `u64` overflow.

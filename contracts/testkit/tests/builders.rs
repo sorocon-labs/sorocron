@@ -20,6 +20,13 @@ fn params_helpers_configure_calendar_resolver_follower_and_keepers() {
     assert_eq!(daily.interval, 0);
     assert_eq!(daily.start_at, 0);
 
+    let monthly = h
+        .params(&target.address, "hit", vec![&h.env], 0)
+        .monthly(31, 9, 30);
+    assert_eq!(monthly.schedule, Schedule::Monthly(31, 9, 30));
+    assert_eq!(monthly.interval, 0);
+    assert_eq!(monthly.start_at, 0);
+
     let weekly = h
         .params(&target.address, "hit", vec![&h.env], 0)
         .weekly(2, 10, 30)
