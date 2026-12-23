@@ -16,7 +16,7 @@ hooks:
 test:
     cargo test
 
-# Build release WASM contracts (needs stellar-cli 25.2+, see CONTRIBUTING.md).
+# Build release WASM contracts (needs stellar-cli 30+, see CONTRIBUTING.md).
 build:
     stellar contract build
 
@@ -86,8 +86,12 @@ docs:
     node scripts/prepare-book.mjs
     mdbook build book
 
+# Stop early if the Stellar CLI is missing or older than the one CI installs.
+_stellar-cli:
+    bash scripts/check-stellar-cli.sh
+
 # Rebuild and rewrite the contract interface snapshots; commit the result.
-snapshots: build
+snapshots: _stellar-cli build
     bash scripts/contract-snapshots.sh
 
 # Regenerate the SDK's registry event decoders from the interface snapshot; commit the result.

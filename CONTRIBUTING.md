@@ -47,6 +47,10 @@ stellar contract build && scripts/contract-snapshots.sh
 just events    # python3 scripts/gen-events.py; only if events.rs changed
 ```
 
+The snapshot script needs the Stellar CLI version CI installs or newer (the
+`stellar/stellar-cli@v...` pin in `.github/workflows/ci.yml`). With an older or
+missing CLI it stops and prints the `cargo install` command for that version.
+
 Commit the result so reviewers see the interface diff. CI regenerates
 `packages/sdk/src/registryEvents.ts` too and fails if it differs from the
 committed file, so never edit it by hand.
