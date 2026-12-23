@@ -8,6 +8,22 @@ updates:
       soroban:
         patterns: ["soroban-*"]
 
+  - package-ecosystem: cargo
+    directory: /keeper-rs
+    schedule:
+      interval: weekly
+    groups:
+      soroban:
+        patterns: ["soroban-*"]
+
+  - package-ecosystem: cargo
+    directory: /integration-tests/soroswap
+    schedule:
+      interval: weekly
+    groups:
+      soroban:
+        patterns: ["soroban-*"]
+
   # One lockfile for the SDK, React hooks, keeper and app (npm workspaces).
   - package-ecosystem: npm
     directory: /
