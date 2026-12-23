@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { formatAmount, formatDuration, jobStatus, type Job } from "@sorocron/sdk";
+import { useEffect, useMemo, useState } from "react";
+import { decodeEvent, formatAmount, formatDuration, jobStatus, type Job, type RegistryEvent } from "@sorocron/sdk";
 import { LEADERBOARD_RUNS, SoroCronProvider, useLeaderboard } from "@sorocron/react";
 import { Icon } from "../components/Icon";
 import { Address, Badge, Button, Card, Empty, Facts, PageHeader, Skeleton, Stat, relative } from "../components/ui";
@@ -9,7 +9,8 @@ import { useAllJobs } from "../state/jobs";
 import { describe, useNow, useRegistry } from "../state/registry";
 import { useWallet } from "../state/wallet";
 
-type Dialog = { kind: "stake" | "unbond" | "withdraw" } | { kind: "execute"; job: Job } | null;
+type Dialog = { kind: "stake" | "unbond" | "withdraw" | "settle" } | { kind: "execute"; job: Job } | null;
+type SettlementCandidate = { address: string; withdrawableAt: bigint };
 
 const NODE_SETUP = `git clone https://github.com/sorocon-labs/sorocron
 cd sorocron/keeper-bot
@@ -25,11 +26,58 @@ export function Keeper() {
   const now = useNow();
   const [dialog, setDialog] = useState<Dialog>(null);
   const [copied, setCopied] = useState(false);
+  const [settlementCandidates, setSettlementCandidates] = useState<SettlementCandidate[]>([]);
+  const [settledAmount, setSettledAmount] = useState<bigint>();
 
   const due = jobs.filter((j) => jobStatus(j, now) === "due").sort((a, b) => Number(a.next_run - b.next_run));
   const waiting = due.reduce((sum, j) => sum + j.fee_per_run, 0n);
   const unbondingAt = keeper?.unbonding_at ?? undefined;
   const eligible = !!keeper && unbondingAt === undefined && !!config && keeper.stake >= config.min_stake;
+  useEffect(() => {
+    let cancelled = false;
+    if (!cron) {
+      setSettlementCandidates([]);
+      return () => { cancelled = true; };
+    }
+    void cron.events({ names: ["keeper_unbonding", "keeper_withdrawn"] }).then(async ({ events }) => {
+      const pending = new Map<string, bigint>();
+      for (const raw of events as RegistryEvent[]) {
+        const event = decodeEvent(raw);
+        if (!event) continue;
+        if (event.type === "keeper_unbonding") pending.set(event.keeper, event.withdrawableAt);
+        if (event.type === "keeper_withdrawn") pending.delete(event.keeper);
+      }
+      const candidates = await Promise.all(
+        [...pending].map(async ([address, withdrawableAt]) => {
+          const record = await cron.getKeeper(address);
+          return record && record.unbonding_at !== undefined && record.unbonding_at <= withdrawableAt
+            ? { address, withdrawableAt }
+            : undefined;
+        }),
+      );
+      if (!cancelled) setSettlementCandidates(candidates.filter((candidate): candidate is SettlementCandidate => candidate !== undefined));
+    }).catch(() => {
+      if (!cancelled) setSettlementCandidates([]);
+    });
+    return () => { cancelled = true; };
+  }, [cron]);
+  const readyToSettle = useMemo(
+    () => settlementCandidates.filter(({ withdrawableAt }) => now >= withdrawableAt),
+    [settlementCandidates, now],
+  );
+  const settle = async () => {
+    if (!cron || readyToSettle.length === 0) return { hash: "", result: [] as bigint[] };
+    const released: bigint[] = [];
+    let hash = "";
+    for (let i = 0; i < readyToSettle.length; i += 20) {
+      const sent = await cron.withdrawStakes(readyToSettle.slice(i, i + 20).map(({ address }) => address));
+      hash = sent.hash;
+      released.push(...sent.result);
+    }
+    setSettledAmount(released.reduce((sum, amount) => sum + amount, 0n));
+    setSettlementCandidates((current) => current.filter(({ address }) => !readyToSettle.some((candidate) => candidate.address === address)));
+    return { hash, result: released };
+  };
 
   const status = !account
     ? null
@@ -69,6 +117,25 @@ export function Keeper() {
         <Stat icon="shield" label="Minimum stake" value={config ? `${formatAmount(config.min_stake)} XLM` : "—"} />
         <Stat icon="calendar" label="Unbonding period" value={config ? formatDuration(config.unbonding_period) : "—"} />
       </div>
+
+      {(readyToSettle.length > 0 || settledAmount !== undefined) && (
+        <Card title="Ready to settle" className="span-3">
+          {readyToSettle.length > 0 && <>
+            <p className="card-text">
+              {readyToSettle.length} keeper{readyToSettle.length === 1 ? " has" : "s have"} finished unbonding and can be paid out.
+            </p>
+            <ul className="list">
+              {readyToSettle.map(({ address }) => (
+                <li key={address} className="list-row static"><Address value={address} /></li>
+              ))}
+            </ul>
+            <div className="card-actions">
+              <Button variant="primary" onClick={() => setDialog({ kind: "settle" })}>Settle {readyToSettle.length} keeper{readyToSettle.length === 1 ? "" : "s"}</Button>
+            </div>
+          </>}
+          {settledAmount !== undefined && <p className="note">Released {formatAmount(settledAmount)} XLM.</p>}
+        </Card>
+      )}
 
       <div className="bento">
         <Card title="Execution queue" className="span-2">
@@ -209,6 +276,15 @@ export function Keeper() {
             action="Begin unbonding"
             success="Unbonding started"
             send={() => cron.beginUnbonding()}
+          />
+          <ConfirmModal
+            open={dialog?.kind === "settle"}
+            onClose={() => setDialog(null)}
+            title="Settle finished unbondings?"
+            description={`This pays ${readyToSettle.length} keeper${readyToSettle.length === 1 ? "" : "s"} whose unbonding period has ended. Large lists are submitted in batches of 20.`}
+            action="Settle keepers"
+            success="Unbondings settled"
+            send={settle}
           />
           <ConfirmModal
             open={dialog?.kind === "withdraw"}

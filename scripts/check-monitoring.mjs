@@ -37,6 +37,11 @@ const STAKE_METRICS = [
 ];
 
 const problems = [];
+const sameFile = (left, right, label) => {
+  if (readFileSync(left, "utf8") !== readFileSync(right, "utf8")) problems.push(`${label} differs between ${left} and ${right}`);
+};
+sameFile("deploy/prometheus/alerts.yml", "deploy/helm/sorocron-keeper/files/alerts.yml", "Prometheus alert rules");
+sameFile("deploy/grafana/sorocron-keeper.json", "deploy/helm/sorocron-keeper/files/sorocron-keeper.json", "Grafana dashboard");
 for (const name of STAKE_METRICS) {
   if (!exportedByTs.has(name)) problems.push(`keeper-bot does not export ${name}`);
   if (!exportedByRs.has(name)) problems.push(`keeper-rs does not export ${name}`);
