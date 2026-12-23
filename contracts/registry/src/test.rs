@@ -234,6 +234,8 @@ fn constructor_stores_config() {
 #[test]
 fn limits_matches_registry_constants() {
     let s = setup();
+    // The paged rotation has no active-keeper cap; 0 represents no cap.
+    assert_eq!(s.cron.limits().max_active_keepers, 0);
     assert_eq!(
         s.cron.limits(),
         Limits {

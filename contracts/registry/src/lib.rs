@@ -95,6 +95,7 @@ pub struct Limits {
     pub max_get_jobs_limit: u32,
     pub max_batch: u32,
     pub max_job_keepers: u32,
+    /// Maximum active keepers; `0` means the rotation has no cap.
     pub max_active_keepers: u32,
     pub max_grace_period: u64,
     pub max_unbonding_epoch: u64,

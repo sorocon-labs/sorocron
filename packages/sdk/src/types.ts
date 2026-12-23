@@ -36,6 +36,7 @@ export interface Limits {
   max_get_jobs_limit: number;
   max_batch: number;
   max_job_keepers: number;
+  /** Maximum active keepers. `0` means the rotation has no cap. */
   max_active_keepers: number;
   max_grace_period: bigint;
   max_unbonding_epoch: bigint;
