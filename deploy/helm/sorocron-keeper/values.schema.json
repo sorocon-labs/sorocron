@@ -36,7 +36,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "pollIntervalMs": { "type": "integer", "minimum": 1 },
+        "implementation": { "type": "string", "enum": ["typescript", "rust"], "default": "typescript" },        "pollIntervalMs": { "type": "integer", "minimum": 1 },
         "batchSize": { "type": "integer", "minimum": 1, "maximum": 20 },
         "feePercentile": {
           "type": "string",
