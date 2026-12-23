@@ -4,7 +4,7 @@ import { AssignedKeeper } from "../components/AssignedKeeper";
 import { Icon } from "../components/Icon";
 import { Address, Badge, Button, Card, Empty, Facts, Meter, PageHeader, Skeleton, StatusBadge, relative } from "../components/ui";
 import { Modal } from "../components/Modal";
-import { AmountModal, ConfirmModal, TransferModal } from "../modals";
+import { AmountModal, AutoFundingModal, ConfirmModal, TransferModal } from "../modals";
 import { Link, navigate } from "../router";
 import { useJob } from "../state/jobs";
 import { useNow, useRegistry } from "../state/registry";
@@ -12,7 +12,7 @@ import { useWallet } from "../state/wallet";
 import { EditJobModal } from "./EditJob";
 import { RunHistory } from "../components/RunHistory";
 
-type Dialog = "fund" | "withdraw" | "pause" | "cancel" | "manage" | "transfer" | "withdraw-offer" | "accept" | "edit" | null;
+type Dialog = "fund" | "withdraw" | "auto-fund" | "pause" | "cancel" | "manage" | "transfer" | "withdraw-offer" | "accept" | "edit" | null;
 
 export function JobDetail({ id }: { id: bigint }) {
   const { cron, handovers } = useRegistry();
@@ -98,6 +98,9 @@ export function JobDetail({ id }: { id: bigint }) {
               <>
                 <Button icon="edit" onClick={() => setDialog("edit")}>
                   Edit
+                </Button>
+                <Button icon="coin" onClick={() => setDialog("auto-fund")}>
+                  Auto-fund
                 </Button>
                 <Button icon="arrowLeft" onClick={() => setDialog("withdraw")} disabled={job.balance === 0n}>
                   Withdraw
@@ -300,6 +303,12 @@ export function JobDetail({ id }: { id: bigint }) {
             action="Add funds"
             success="Funds added"
             send={(amount) => cron.fundJob(job.id, amount)}
+          />
+          <AutoFundingModal
+            open={dialog === "auto-fund"}
+            onClose={() => setDialog(null)}
+            jobId={job.id}
+            send={(amount, belowRuns) => cron.setAutoFunding(job.id, amount, belowRuns)}
           />
           <AmountModal
             open={dialog === "withdraw"}
