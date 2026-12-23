@@ -113,6 +113,21 @@ The recipes call `cargo`, `npm`, `node`, `bash` and `mdbook` directly, so
 they work the same on Linux, macOS and Git Bash on Windows. Run `just check`
 before opening a pull request.
 
+These run the other scripts CI and the release workflow use:
+
+```sh
+just check-deploy          # the three deploy checks below, together
+just check-monitoring      # dashboard and alerts only query exported metrics
+just check-k8s-parity      # keeper.yaml matches the Helm chart (needs helm and yq)
+just verify-systemd-units  # systemd-analyze verify on every unit (needs Docker)
+just e2e-keeper-cli        # keeper stake lifecycle, on the local network below
+just sync-deployment <previous deployment.json>  # update addresses after a redeploy
+```
+
+Run `just check-deploy` when a pull request touches `deploy/`. For
+`just e2e-keeper-cli`, deploy to the local network with
+`UNBONDING_PERIOD_SECONDS=15` first, as CI does.
+
 ### Pre-commit hook (optional)
 
 `just hooks` installs an opt-in Git pre-commit hook by setting
