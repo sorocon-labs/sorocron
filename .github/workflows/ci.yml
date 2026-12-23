@@ -355,7 +355,8 @@ jobs:
       - name: values.schema.json accepts the defaults and rejects bad values (issue #241)
         run: |
           helm lint deploy/helm/sorocron-keeper
-          for bad in 'keeper: { batchsize: 5 }' 'keeper: { batchSize: "10" }' 'keeper: { batchSize: 21 }' 'keeper: { feePercentile: p75 }'; do
+          for bad in 'keeper: { batchsize: 5 }' 'keeper: { batchSize: "10" }' 'keeper: { batchSize: 21 }' 'keeper: { feePercentile: p75 }' \
+            'metrics: { serviceMonitor: true }' 'metrics: { serviceMonitor: { interval: 30 } }' 'metrics: { serviceMonitor: { interval: soon } }'; do
             echo "$bad" > bad.yaml
             if helm lint deploy/helm/sorocron-keeper -f bad.yaml >/dev/null 2>&1; then
               echo "::error::helm lint accepted invalid values: $bad"
@@ -401,6 +402,28 @@ jobs:
             'configMapRef:' \
             'name: keeper-extra'; do
             grep -qF "$expected" extras.yaml || {
+              echo "::error::Expected $expected"
+              exit 1
+            }
+          done
+      - name: ServiceMonitor renders only when enabled (issue #424)
+        run: |
+          helm template keeper deploy/helm/sorocron-keeper > monitor-off.yaml
+          if grep -q "kind: ServiceMonitor" monitor-off.yaml; then
+            echo "::error::ServiceMonitor rendered while disabled"
+            exit 1
+          fi
+          cat > monitor.yaml <<'EOF'
+          metrics:
+            serviceMonitor:
+              enabled: true
+              interval: 15s
+              labels:
+                release: prometheus
+          EOF
+          helm template keeper deploy/helm/sorocron-keeper -f monitor.yaml > monitor-on.yaml
+          for expected in 'kind: ServiceMonitor' 'release: prometheus' 'port: metrics, path: /metrics, interval: 15s'; do
+            grep -qF "$expected" monitor-on.yaml || {
               echo "::error::Expected $expected"
               exit 1
             }

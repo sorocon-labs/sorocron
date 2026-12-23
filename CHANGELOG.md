@@ -5,6 +5,7 @@ All notable changes to SoroCron are documented here. The format follows [Keep a 
 ## [Unreleased]
 
 ### Added
+- **Helm chart: ServiceMonitor interval and labels.** `metrics.serviceMonitor` is now an object with `enabled` (off by default), `interval` (30s) and `labels`, so a Prometheus that selects ServiceMonitors by label can find the keeper. **Upgrading:** replace `metrics.serviceMonitor: true` with `metrics.serviceMonitor.enabled: true`; the chart's schema rejects the old form. ([#424](https://github.com/sorocon-labs/sorocron/issues/424))
 - **SDK helper for TTL Guardian `extend_many`.** `ttlGuardianManyArgs` encodes a unique list of 1–20 contract addresses plus the threshold and target in ledgers. ([#329](https://github.com/sorocon-labs/sorocron/issues/329))
 - **Payroll emits pay run and recipient list events.** `PayrollPaid` reports the recipient count and total paid, and `RecipientsSet` reports the replacement list count. ([#310](https://github.com/sorocon-labs/sorocron/issues/310))
 - **Testkit job builders cover calendars and job links.** `JobParamsExt` provides fluent daily, weekly, resolver, follower and keeper settings, and `Harness::advance_to` advances to the next weekly UTC slot. Example tests use the helpers instead of patching `JobParams` fields. ([#307](https://github.com/sorocon-labs/sorocron/issues/307))

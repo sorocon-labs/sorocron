@@ -106,13 +106,18 @@ kubectl create secret generic sorocron-keeper \
 
 helm install keeper deploy/helm/sorocron-keeper \
   --set network=mainnet --set rpcUrl=https://your-rpc \
-  --set metrics.serviceMonitor=true
+  --set metrics.serviceMonitor.enabled=true
 ```
 
 Every setting in `keeper-bot/.env.example` has a value in the chart's
 [`values.yaml`](../../deploy/helm/sorocron-keeper/values.yaml), and settings
 left unset (`~`) keep the keeper's own default. For RPC failover, pass the
 endpoints most preferred first: `--set 'rpcUrls={https://rpc-a,https://rpc-b}'`.
+
+`metrics.serviceMonitor.enabled=true` needs the Prometheus Operator. It scrapes
+every `metrics.serviceMonitor.interval` (30s). If your Prometheus only picks up
+ServiceMonitors with a certain label, add it under
+`metrics.serviceMonitor.labels`, for example `release: prometheus`.
 
 Both run one replica (see "One process per key"), drop all Linux
 capabilities, mount the root filesystem read-only, and use `/healthz` as
