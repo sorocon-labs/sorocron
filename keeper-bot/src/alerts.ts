@@ -30,7 +30,8 @@ export interface Alert {
   details?: Record<string, unknown>;
 }
 
-export type WebhookFormat = "discord" | "slack" | "generic";
+export const WEBHOOK_FORMATS = ["discord", "slack", "generic"] as const;
+export type WebhookFormat = (typeof WEBHOOK_FORMATS)[number];
 
 export interface AlerterOptions {
   url: string;

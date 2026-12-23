@@ -31,12 +31,13 @@ import {
   type Job,
   type JobParams,
 } from "@sorocron/sdk";
-import { Alerter, type WebhookFormat } from "./alerts.js";
+import { Alerter } from "./alerts.js";
 import { EXPLORER, connect, keypairFromEnv, networkConfig } from "./config.js";
 import { details, table } from "./format.js";
 import { loadJobsForList } from "./listJobs.js";
 import { OwnerWatch } from "./ownerAlerts.js";
 import { parseArgSpec, parseDaily, parseDuration, parseStatus, parseTime, parseWeekly } from "./parse.js";
+import { parseAlertFormat } from "./settings.js";
 import { settleInChunks } from "./settle.js";
 import { planTopUp } from "./topup.js";
 import { describeChanges, jobUpdate, parseUpdateOptions, type UpdateOptions } from "./jobUpdate.js";
@@ -349,7 +350,7 @@ jobs
     const url = o.webhook ?? process.env.ALERT_WEBHOOK_URL ?? "";
     const alerts = new Alerter({
       url,
-      format: (o.format ?? process.env.ALERT_FORMAT ?? "generic") as WebhookFormat,
+      format: o.format === undefined ? parseAlertFormat(process.env.ALERT_FORMAT) : parseAlertFormat(o.format, "--format"),
       // OwnerWatch already sends each alert once per condition.
       cooldownMs: 0,
       source: `jobs of ${owner.slice(0, 6)}…`,
