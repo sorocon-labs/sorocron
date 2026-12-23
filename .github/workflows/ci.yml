@@ -430,6 +430,30 @@ jobs:
           done
       - name: Kubernetes manifest matches the chart defaults (issue #238)
         run: bash scripts/check-k8s-parity.sh
+      - name: Optional monitoring and network policies render
+        run: |
+          cat > optional-policies.yaml <<'EOF'
+          metrics:
+            prometheusRule:
+              enabled: true
+              labels:
+                release: kube-prometheus-stack
+          grafanaDashboard:
+            enabled: true
+            namespace: monitoring
+          networkPolicy:
+            enabled: true
+            egress:
+              cidrs: ["10.20.0.0/16"]
+              extraPorts:
+                - { port: 8000, protocol: TCP }
+          EOF
+          helm template keeper deploy/helm/sorocron-keeper -f optional-policies.yaml > optional.yaml
+          for kind in NetworkPolicy PrometheusRule ConfigMap; do
+            grep -q "kind: $kind" optional.yaml || { echo "::error::$kind did not render"; exit 1; }
+          done
+          grep -q 'release: kube-prometheus-stack' optional.yaml
+          grep -q 'port: 8000' optional.yaml
 
   systemd-units:
     name: systemd units verify
