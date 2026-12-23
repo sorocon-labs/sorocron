@@ -198,22 +198,26 @@ jobs:
           }
       - name: Keeper stake lifecycle with the CLI (register, top up, unbond, withdraw)
         run: bash scripts/e2e-keeper-cli.sh
-      - name: Rust keeper ticks on the network and stops on SIGTERM
+      - name: Rust keeper executes a due job and stops on SIGTERM
         run: |
+          # The counter job runs every 30 s. Wait until it is due again after
+          # the TypeScript keeper's --once pass ran it in the step above.
+          sleep 35
           set -a; . keeper-bot/.env; set +a
           cargo build --manifest-path keeper-rs/Cargo.toml
           POLL_INTERVAL_MS=2000 keeper-rs/target/debug/sorocron-keeper > keeper-rs.log 2>&1 &
           pid=$!
+          # Wait up to 60 s for a tick summary that shows at least one executed job.
           for i in $(seq 1 60); do
-            grep -q "\] tick" keeper-rs.log && break
+            grep -qE '\] tick: [1-9][0-9]* due, [1-9][0-9]* executed' keeper-rs.log && break
             sleep 1
           done
           kill -TERM "$pid" || true
           status=0
           wait "$pid" || status=$?
           cat keeper-rs.log
-          grep -q "\] tick: " keeper-rs.log || {
-            echo "::error::The Rust keeper didn't finish a tick"
+          grep -qE '\] tick: [1-9][0-9]* due, [1-9][0-9]* executed' keeper-rs.log || {
+            echo "::error::The Rust keeper didn't execute a due job"
             exit 1
           }
           if [ "$status" -ne 0 ] || ! grep -q "shutting down (SIGTERM)" keeper-rs.log; then
