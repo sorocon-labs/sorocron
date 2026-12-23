@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { Asset, Keypair, contract, rpc } from "@stellar/stellar-sdk";
 import { LOCAL, MAINNET, SoroCron, TESTNET, type NetworkConfig, type NetworkDefaults } from "@sorocron/sdk";
 import { rpcUrlsFrom } from "./endpoints.js";
+import { parseAlertFormat, parseBatchSize, parseFeePercentile } from "./settings.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -194,16 +195,16 @@ export const settings = {
   minBalanceXlm: num("MIN_BALANCE_XLM", 5),
   minProfitStroops: stroops("MIN_PROFIT_STROOPS", 0n),
   /** Jobs per execute_batch transaction (registry maximum 20). */
-  batchSize: Math.min(20, Math.max(1, num("BATCH_SIZE", 10))),
+  batchSize: parseBatchSize(process.env.BATCH_SIZE),
   metricsPort: num("METRICS_PORT", 0),
   /** Inclusion fee percentile to bid: p10 … p99 of recent Soroban fees. */
-  feePercentile: process.env.FEE_PERCENTILE ?? "p70",
+  feePercentile: parseFeePercentile(process.env.FEE_PERCENTILE),
   /** Never bid more than this inclusion fee, in stroops. */
   maxInclusionFee: num("MAX_INCLUSION_FEE", 100_000),
   /** Reload every job from scratch every N ticks, as a safety net for the event index. */
   resyncEveryTicks: num("RESYNC_EVERY_TICKS", 360),
   alertWebhookUrl: process.env.ALERT_WEBHOOK_URL ?? "",
-  alertFormat: (process.env.ALERT_FORMAT ?? "generic") as "discord" | "slack" | "generic",
+  alertFormat: parseAlertFormat(process.env.ALERT_FORMAT),
   alertCooldownMs: num("ALERT_COOLDOWN_MS", 3_600_000),
   /**
    * When jobs pay in a token other than XLM, skip batches whose network cost
