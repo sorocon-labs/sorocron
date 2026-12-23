@@ -1,0 +1,16 @@
+{{- if .Values.grafanaDashboard.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-dashboard
+  {{- with .Values.grafanaDashboard.namespace }}
+  namespace: {{ . | quote }}
+  {{- end }}
+  labels:
+    {{ .Values.grafanaDashboard.label }}: {{ .Values.grafanaDashboard.labelValue | quote }}
+    app.kubernetes.io/name: sorocron-keeper
+    app.kubernetes.io/instance: {{ .Release.Name }}
+data:
+  sorocron-keeper.json: |
+{{ .Files.Get "files/sorocron-keeper.json" | nindent 4 }}
+{{- end }}

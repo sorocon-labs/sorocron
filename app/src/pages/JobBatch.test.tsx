@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { TESTNET } from "@sorocron/sdk";
+import { TESTNET, type Limits } from "@sorocron/sdk";
 import { NewJob } from "./NewJob";
-import { MAX_JOBS_PER_BATCH, findFailingJobs, totalDeposit, type DraftJob } from "./JobBatch";
+import { MAX_JOBS_PER_BATCH, findFailingJobs, maxJobsPerBatch, totalDeposit, type DraftJob } from "./JobBatch";
 
 const state = vi.hoisted(() => ({
   registry: {} as Record<string, unknown>,
@@ -126,6 +126,40 @@ describe("Scheduling several jobs at once (#236)", () => {
     // Nothing was created, so the list is kept for a retry.
     expect(within(batch()).getByText("2 jobs to schedule together")).toBeTruthy();
   });
+
+  it("caps the batch at the registry's max_batch (#386)", () => {
+    state.registry = { ...state.registry, limits: { max_batch: 2, max_job_keepers: 10 } };
+    render(<NewJob />);
+    fillJob("increment", "10");
+    const add = () => screen.getByRole("button", { name: "Add to batch" }) as HTMLButtonElement;
+    fireEvent.click(add());
+    expect(within(batch()).getByText("(up to 2)")).toBeTruthy();
+    for (let i = 0; i < 3; i++) next();
+    expect(add().disabled).toBe(false);
+    fireEvent.click(add());
+    for (let i = 0; i < 3; i++) next();
+
+    expect(add().disabled).toBe(true);
+    expect(add().title).toBe("A batch holds at most 2 jobs");
+    expect((within(batch()).getByRole("button", { name: "Schedule 2 jobs" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("won't submit a list longer than the cap of a registry switched to (#386)", () => {
+    const { rerender } = render(<NewJob />);
+    fillJob("increment", "10");
+    fireEvent.click(screen.getByRole("button", { name: "Add to batch" }));
+    expect(within(batch()).getByText("(up to 20)")).toBeTruthy(); // no limits(): the constant
+    for (let i = 0; i < 3; i++) next();
+    fireEvent.click(screen.getByRole("button", { name: "Add to batch" }));
+
+    state.registry = { ...state.registry, limits: { max_batch: 1, max_job_keepers: 10 } };
+    rerender(<NewJob />);
+    const submit = () => within(batch()).getByRole("button", { name: /^Schedule/ }) as HTMLButtonElement;
+    expect(submit().disabled).toBe(true);
+    expect(within(batch()).getByRole("alert").textContent).toBe("This registry takes at most 1 job in a batch. Remove 1 to continue.");
+    fireEvent.click(within(batch()).getByRole("button", { name: "Remove job 1" }));
+    expect(submit().disabled).toBe(false);
+  });
 });
 
 describe("batch helpers", () => {
@@ -138,6 +172,13 @@ describe("batch helpers", () => {
 
   it("caps a batch at the registry's MAX_BATCH", () => {
     expect(MAX_JOBS_PER_BATCH).toBe(20);
+  });
+
+  it("maxJobsPerBatch follows limits(), up to what the SDK sends (#386)", () => {
+    const limits = (max_batch: number) => ({ max_batch }) as Limits;
+    expect(maxJobsPerBatch(undefined)).toBe(20);
+    expect(maxJobsPerBatch(limits(5))).toBe(5);
+    expect(maxJobsPerBatch(limits(50))).toBe(20);
   });
 
   it("totals deposits", () => {

@@ -57,6 +57,16 @@ export function parseWeekly(text: string): Schedule {
   return schedule.weekly(weekday, ...parseClock(clock));
 }
 
+/** `--monthly 1@09:30` → Monthly(1, 9, 30). */
+export function parseMonthly(text: string): Schedule {
+  const [dayText, clock] = text.split("@");
+  const day = Number(dayText);
+  if (!/^\d{1,2}$/.test(dayText ?? "") || day < 1 || day > 31 || !clock) {
+    throw new Error(`Not a monthly time: "${text}" (use 1@09:30)`);
+  }
+  return schedule.monthly(day, ...parseClock(clock));
+}
+
 const ARG_TYPES: ArgType[] = ["u32", "i32", "u64", "i64", "u128", "i128", "bool", "symbol", "string", "address", "bytes"];
 
 /** `--arg u32:1 --arg address:G...` → encoded ScVals. */

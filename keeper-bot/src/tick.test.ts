@@ -145,6 +145,19 @@ describe("tick", () => {
     expect(d.lines[0]).toContain("unprofitable");
   });
 
+  it("accepts one bounded loss per interval for the registry's TTL rent", async () => {
+    const rentSubsidy = { maxStroops: 20_000_000n, intervalSeconds: 86_400n, lastAt: 0n };
+    const run = (now: bigint, resourceFee: bigint, dryRun = false) =>
+      tick(deps({ index: index(due(1)), channels: new ChannelPool([channel(() => true, { resourceFee })]), rentSubsidy, dryRun }), now);
+
+    // Above the maximum, and a dry run, leave the allowance alone.
+    expect(await run(100_000n, 30_000_000n)).toMatchObject({ executed: 0, unprofitable: 1 });
+    expect(await run(100_000n, 13_000_000n, true)).toMatchObject({ dryRun: 1 });
+    expect(await run(100_000n, 13_000_000n)).toMatchObject({ executed: 1 });
+    expect(await run(100_001n, 13_000_000n)).toMatchObject({ executed: 0, unprofitable: 1 });
+    expect(await run(186_400n, 13_000_000n)).toMatchObject({ executed: 1 });
+  });
+
   it("escalates the fee bid when a send fails for fee reasons, resets on success", async () => {
     const bidder = fees();
     let attempt = 0;

@@ -11,6 +11,7 @@ import {
   type Job,
   type Keeper,
   type KeeperStats,
+  type Limits,
   type PendingUpgrade,
 } from "@sorocron/sdk";
 
@@ -67,13 +68,19 @@ export function registryView(
   config: Config,
   upgradeDelay?: bigint,
   pendingUpgrade?: PendingUpgrade,
+  limits?: Limits,
 ) {
   return {
     registry: contractId,
     version,
     job_count: jobCount,
+    executor: config.executor ?? null,
+    fee_token: config.fee_token,
+    stake_token: config.stake_token,
     config,
     upgrade_delay: upgradeDelay ?? null,
     pending_upgrade: pendingUpgrade ?? null,
+    // `limits()` exists from interface v6 on; null on older registries.
+    limits: limits ?? null,
   };
 }

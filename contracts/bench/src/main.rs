@@ -25,6 +25,11 @@ mod counter {
         file = "../../target/wasm32v1-none/release/sorocron_example_counter.wasm"
     );
 }
+mod flag_resolver {
+    soroban_sdk::contractimport!(
+        file = "../../target/wasm32v1-none/release/sorocron_example_flag_resolver.wasm"
+    );
+}
 
 use serde::{Deserialize, Serialize};
 use soroban_sdk::{
@@ -103,6 +108,9 @@ fn params(env: &Env, target: &Address) -> registry::JobParams {
 fn run() -> std::vec::Vec<Row> {
     let env = Env::default();
     env.mock_all_auths();
+    // The test host's own bookkeeping outgrows the default limits in a
+    // 20-job batch. Usage is metered the same without them.
+    env.cost_estimate().budget().reset_unlimited();
     env.ledger().set_timestamp(START);
 
     let admin = Address::generate(&env);
@@ -174,12 +182,58 @@ fn run() -> std::vec::Vec<Row> {
     cron.execute(&keeper, &big_id);
     measure(&env, "execute (1 KB of args)", &mut rows);
 
+    let update = registry::JobUpdate {
+        function: Symbol::new(&env, "increment"),
+        args: vec![&env, 2u32.into_val(&env)],
+        interval: INTERVAL,
+        schedule: registry::Schedule::Interval,
+        fee_per_run: FEE,
+        max_fee_per_run: 0,
+        max_runs: 0,
+        end_at: 0,
+        resolver: None,
+        keepers: None,
+        after: None,
+    };
+    cron.update_job(&id, &update);
+    measure(&env, "update_job", &mut rows);
+
+    let withdraw_id = cron.create_job(&owner, &params(&env, &target), &(FEE * 10));
+    cron.withdraw_job_balance(&withdraw_id, &FEE);
+    measure(&env, "withdraw_job_balance", &mut rows);
+
+    let handover_id = cron.create_job(&owner, &params(&env, &target), &(FEE * 10));
+    let replacement_owner = Address::generate(&env);
+    cron.propose_job_owner(&handover_id, &replacement_owner);
+    cron.accept_job_owner(&handover_id);
+    measure(&env, "propose_job_owner + accept_job_owner", &mut rows);
+
+    // The same job with a resolver that says yes: one more cross-contract call.
+    let resolver = env.register(flag_resolver::WASM, (owner.clone(),));
+    flag_resolver::Client::new(&env, &resolver).set_ready(&true);
+    let mut gated = params(&env, &target);
+    gated.resolver = Some(resolver);
+    let gated_id = cron.create_job(&owner, &gated, &(FEE * 10));
+    cron.execute(&keeper, &gated_id);
+    measure(&env, "execute (resolver)", &mut rows);
+
     let mut batch = Vec::new(&env);
     for _ in 0..5 {
         batch.push_back(cron.create_job(&owner, &params(&env, &target), &(FEE * 100)));
     }
     cron.execute_batch(&keeper, &batch);
     measure(&env, "execute_batch (5 jobs)", &mut rows);
+
+    let mut twenty = Vec::new(&env);
+    let mut deposits = Vec::new(&env);
+    for _ in 0..20 {
+        twenty.push_back(params(&env, &target));
+        deposits.push_back(FEE * 100);
+    }
+    let twenty_ids = cron.create_jobs(&owner, &twenty, &deposits);
+    measure(&env, "create_jobs (20 jobs)", &mut rows);
+    cron.execute_batch(&keeper, &twenty_ids);
+    measure(&env, "execute_batch (20 jobs)", &mut rows);
 
     cron.cancel_job(&id);
     measure(&env, "cancel_job", &mut rows);

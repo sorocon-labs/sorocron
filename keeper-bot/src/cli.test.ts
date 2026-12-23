@@ -5,7 +5,7 @@ import { program } from "./cli.js";
 import { details, table } from "./format.js";
 import { describeChanges, jobUpdate, parseUpdateOptions } from "./jobUpdate.js";
 import { loadJobsForList } from "./listJobs.js";
-import { JOB_STATUSES, parseArgSpec, parseDaily, parseDuration, parseStatus, parseTime, parseWeekly } from "./parse.js";
+import { JOB_STATUSES, parseArgSpec, parseDaily, parseDuration, parseMonthly, parseStatus, parseTime, parseWeekly } from "./parse.js";
 
 describe("CLI parsing", () => {
   it("parses durations", () => {
@@ -22,6 +22,10 @@ describe("CLI parsing", () => {
     expect(parseDaily("12:00")).toEqual({ tag: "Daily", values: [12, 0] });
     expect(parseWeekly("mon@09:30")).toEqual({ tag: "Weekly", values: [0, 9, 30] });
     expect(parseWeekly("Friday@18:05")).toEqual({ tag: "Weekly", values: [4, 18, 5] });
+    expect(parseMonthly("1@09:00")).toEqual({ tag: "Monthly", values: [1, 9, 0] });
+    expect(parseMonthly("31@23:59")).toEqual({ tag: "Monthly", values: [31, 23, 59] });
+    expect(() => parseMonthly("0@09:00")).toThrow();
+    expect(() => parseMonthly("32@09:00")).toThrow();
     expect(() => parseDaily("25:00")).toThrow();
     expect(() => parseWeekly("someday@09:00")).toThrow();
   });

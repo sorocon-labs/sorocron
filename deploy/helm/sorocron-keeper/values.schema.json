@@ -21,6 +21,8 @@
       "minLength": 1,
       "description": "Secret with STELLAR_SECRET_KEY and optionally CHANNEL_SECRET_KEYS and ALERT_WEBHOOK_URL."
     },
+    "command": { "type": "array", "items": { "type": "string" } },
+    "args": { "type": "array", "items": { "type": "string" } },
     "network": { "type": "string", "enum": ["testnet", "mainnet", "local"] },
     "rpcUrl": { "type": "string", "minLength": 1 },
     "rpcUrls": {
@@ -36,7 +38,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "pollIntervalMs": { "type": "integer", "minimum": 1 },
+        "implementation": { "type": "string", "enum": ["typescript", "rust"], "default": "typescript" },        "pollIntervalMs": { "type": "integer", "minimum": 1 },
         "batchSize": { "type": "integer", "minimum": 1, "maximum": 20 },
         "feePercentile": {
           "type": "string",
@@ -59,7 +61,65 @@
       "additionalProperties": false,
       "properties": {
         "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
-        "serviceMonitor": { "type": "boolean" }
+        "serviceMonitor": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "interval": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^([0-9]+y)?([0-9]+w)?([0-9]+d)?([0-9]+h)?([0-9]+m)?([0-9]+s)?([0-9]+ms)?$",
+              "description": "How often Prometheus scrapes the keeper, as a Prometheus duration such as 30s or 1m."
+            },
+            "labels": {
+              "type": "object",
+              "additionalProperties": { "type": "string" },
+              "description": "Extra ServiceMonitor labels, for a Prometheus whose serviceMonitorSelector needs them."
+            }
+          }
+        },
+        "prometheusRule": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "labels": { "type": "object", "additionalProperties": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "networkPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "egress": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "extraPorts": { "type": "array", "items": { "type": "object", "required": ["port"], "properties": { "port": { "type": "integer", "minimum": 1, "maximum": 65535 }, "protocol": { "type": "string", "enum": ["TCP", "UDP", "SCTP"] } }, "additionalProperties": false } },
+            "cidrs": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "ingress": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "namespaceSelector": { "type": "object" },
+            "podSelector": { "type": "object" }
+          }
+        }
+      }
+    },
+    "grafanaDashboard": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "label": { "type": "string", "minLength": 1 },
+        "labelValue": { "type": "string", "minLength": 1 },
+        "namespace": { "type": "string" }
       }
     },
     "resources": { "type": "object" },

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { PAGE_SIZE, formatAmount, jobStatus, type Job } from "@sorocron/sdk";
 import { Icon } from "../components/Icon";
 import { JobTable } from "../components/JobTable";
@@ -8,6 +8,7 @@ import { useAllJobs } from "../state/jobs";
 import { useNow, useRegistry } from "../state/registry";
 import { useWallet } from "../state/wallet";
 import { downloadCsv, jobsToCsv } from "./jobsCsv";
+import { cachedFeeSuggestion } from "../state/feeSuggestions";
 
 type Filter = "all" | "due" | "scheduled" | "attention" | "inactive";
 
@@ -20,11 +21,13 @@ const MATCH: Record<Filter, (status: string) => boolean> = {
   inactive: (s) => s === "paused" || s === "completed",
 };
 
-function useFiltered(jobs: Job[], now: bigint, filter: Filter, query: string) {
+function useFiltered(jobs: Job[], now: bigint, filter: Filter, query: string, underpriced: Set<string>) {
   return useMemo(() => {
     const q = query.trim().toLowerCase();
     return jobs
-      .filter((job) => MATCH[filter](jobStatus(job, now)))
+      .filter((job) => filter === "attention"
+        ? MATCH.attention(jobStatus(job, now)) || underpriced.has(job.id.toString())
+        : MATCH[filter](jobStatus(job, now)))
       .filter(
         (job) =>
           !q ||
@@ -34,7 +37,7 @@ function useFiltered(jobs: Job[], now: bigint, filter: Filter, query: string) {
           job.owner.toLowerCase().includes(q),
       )
       .sort((a, b) => Number(b.id - a.id));
-  }, [jobs, now, filter, query]);
+  }, [jobs, now, filter, query, underpriced]);
 }
 
 function JobBrowser({
@@ -42,19 +45,23 @@ function JobBrowser({
   loading,
   emptyAction,
   routeName,
+  underpriced = new Set<string>(),
 }: {
   jobs: Job[];
   loading: boolean;
   emptyAction?: React.ReactNode;
   routeName: "jobs" | "my-jobs";
+  underpriced?: Set<string>;
 }) {
   const { account } = useWallet();
   const now = useNow();
   const route = useRoute();
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
-  const visible = useFiltered(jobs, now, filter, query);
-  const count = (f: Filter) => jobs.filter((j) => MATCH[f](jobStatus(j, now))).length;
+  const visible = useFiltered(jobs, now, filter, query, underpriced);
+  const count = (f: Filter) => jobs.filter((j) => f === "attention"
+    ? MATCH.attention(jobStatus(j, now)) || underpriced.has(j.id.toString())
+    : MATCH[f](jobStatus(j, now))).length;
 
   const urlPage = route.name === routeName ? (route.page ?? 1) : 1;
   const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
@@ -166,15 +173,34 @@ export function Jobs() {
 }
 
 export function MyJobs() {
-  const { myJobs, incomingJobs, loading, handovers } = useRegistry();
+  const { myJobs, incomingJobs, loading, handovers, cron } = useRegistry();
   const { account, promptConnect } = useWallet();
   const now = useNow();
   // Loaded with `jobs_by_owner`, so this page doesn't need every job (#335).
-  const mine = myJobs.filter((j) => j.owner === account);
+  const mine = useMemo(() => myJobs.filter((j) => j.owner === account), [myJobs, account]);
+  const [underpriced, setUnderpriced] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    let cancelled = false;
+    if (!cron || mine.length === 0) {
+      setUnderpriced(new Set());
+      return () => { cancelled = true; };
+    }
+    Promise.all(mine.map(async (job) => {
+      try {
+        const suggestion = await cachedFeeSuggestion(cron, job);
+        return job.fee_per_run < suggestion.breakEvenStroops ? job.id.toString() : undefined;
+      } catch {
+        return undefined;
+      }
+    })).then((ids) => {
+      if (!cancelled) setUnderpriced(new Set(ids.filter((id): id is string => Boolean(id))));
+    });
+    return () => { cancelled = true; };
+  }, [cron, mine]);
   // Jobs other owners are handing to this account (v5).
   const incoming = incomingJobs.filter((j) => j.owner !== account && account !== undefined && handovers?.get(j.id) === account);
   const escrow = mine.reduce((sum, j) => sum + j.balance, 0n);
-  const attention = mine.filter((j) => MATCH.attention(jobStatus(j, now))).length;
+  const attention = mine.filter((j) => MATCH.attention(jobStatus(j, now)) || underpriced.has(j.id.toString())).length;
   const newJob = (
     <Button variant="primary" icon="plus" onClick={() => navigate({ name: "new" })}>
       New job
@@ -207,7 +233,7 @@ export function MyJobs() {
             title="Connect a wallet to see your jobs"
             action={
               <Button variant="primary" onClick={promptConnect}>
-                Connect Freighter
+                Connect wallet
               </Button>
             }
           >
@@ -236,7 +262,7 @@ export function MyJobs() {
             <Stat label="Escrowed" value={`${formatAmount(escrow)} XLM`} />
             <Stat label="Need attention" value={attention} hint="Out of funds or expired" />
           </div>
-          <JobBrowser jobs={mine} loading={loading} emptyAction={newJob} routeName="my-jobs" />
+          <JobBrowser jobs={mine} loading={loading} emptyAction={newJob} routeName="my-jobs" underpriced={underpriced} />
         </>
       )}
     </>

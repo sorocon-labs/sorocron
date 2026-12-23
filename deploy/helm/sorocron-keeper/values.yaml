@@ -7,6 +7,10 @@ image:
 # CHANNEL_SECRET_KEYS and ALERT_WEBHOOK_URL. Recommended: manage it with your
 # secret store (External Secrets, Sealed Secrets, Vault) rather than values.
 existingSecret: sorocron-keeper
+# Optional command/args overrides are useful for smoke-testing the chart with
+# a tiny test image; leave empty for the keeper image's entrypoint.
+command: []
+args: []
 
 network: testnet
 rpcUrl: https://soroban-testnet.stellar.org
@@ -16,6 +20,7 @@ rpcUrls: []
 registry: ""          # defaults to the deployment bundled in the image
 
 keeper:
+  implementation: typescript
   pollIntervalMs: 10000
   batchSize: 10
   feePercentile: p70
@@ -32,7 +37,32 @@ keeper:
 
 metrics:
   port: 9464
-  serviceMonitor: false   # set true with the Prometheus Operator
+  # Lets the Prometheus Operator scrape the keeper; needs its CRDs installed.
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    labels: {}   # added to the ServiceMonitor, e.g. release: prometheus, if your Prometheus selects by label
+  prometheusRule:
+    enabled: false
+    labels: {}             # labels selected by the Prometheus Operator
+
+networkPolicy:
+  enabled: false
+  # Additional egress ports, for example [{ port: 8000, protocol: TCP }]
+  egress:
+    extraPorts: []
+    # CIDRs extraPorts may reach, for a self-hosted RPC or webhook; empty allows any address.
+    cidrs: []
+  ingress:
+    # Optional selectors restricting metrics scrapes. Empty allows all namespaces/pods.
+    namespaceSelector: {}
+    podSelector: {}
+
+grafanaDashboard:
+  enabled: false
+  label: grafana_dashboard
+  labelValue: "1"
+  namespace: ""
 
 resources:
   requests: { cpu: 50m, memory: 128Mi }

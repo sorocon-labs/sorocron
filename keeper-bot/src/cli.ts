@@ -31,12 +31,13 @@ import {
   type Job,
   type JobParams,
 } from "@sorocron/sdk";
-import { Alerter, type WebhookFormat } from "./alerts.js";
+import { Alerter } from "./alerts.js";
 import { EXPLORER, connect, keypairFromEnv, networkConfig } from "./config.js";
 import { details, table } from "./format.js";
 import { loadJobsForList } from "./listJobs.js";
 import { OwnerWatch } from "./ownerAlerts.js";
-import { parseArgSpec, parseDaily, parseDuration, parseStatus, parseTime, parseWeekly } from "./parse.js";
+import { parseArgSpec, parseDaily, parseDuration, parseMonthly, parseStatus, parseTime, parseWeekly } from "./parse.js";
+import { parseAlertFormat } from "./settings.js";
 import { settleInChunks } from "./settle.js";
 import { planTopUp } from "./topup.js";
 import { describeChanges, jobUpdate, parseUpdateOptions, type UpdateOptions } from "./jobUpdate.js";
@@ -104,6 +105,17 @@ function interruptible() {
 
 const jobs = program.command("jobs").description("Create, inspect and manage jobs");
 
+/** What running `job` costs a keeper now, or `undefined` when it can't be estimated. */
+async function estimateFee(cron: SoroCron, job: Job) {
+  try {
+    // `job.args` are decoded; simulate the call exactly as stored.
+    const args = await cron.getJobArgs(job.id);
+    return args && (await cron.suggestFee({ target: job.target, function: job.function, args }));
+  } catch {
+    return undefined;
+  }
+}
+
 jobs
   .command("list")
   .description("List live jobs")
@@ -168,6 +180,10 @@ jobs
         ["Keepers", job.keepers?.length ? job.keepers.join(", ") : "any staked keeper"],
       ]),
     );
+    const suggestion = await estimateFee(cron, job);
+    if (suggestion && job.fee_per_run < suggestion.breakEvenStroops) {
+      console.log(`Warning: job #${id} is underpriced (${xlm(job.fee_per_run)} per run; keeper break-even is ~${xlm(suggestion.breakEvenStroops)}). Suggested fee: ${xlm(suggestion.suggestedStroops)}.`);
+    }
   });
 
 jobs
@@ -179,6 +195,7 @@ jobs
   .option("--every <duration>", "run every interval, e.g. 30s, 15m, 1h, 1d")
   .option("--daily <HH:MM>", "run daily at this UTC time")
   .option("--weekly <day@HH:MM>", "run weekly, e.g. mon@09:30 (UTC)")
+  .option("--monthly <day@HH:MM>", "run monthly, e.g. 1@09:00 (UTC)")
   .requiredOption("--fee <xlm>", "fee per run, paid to the keeper")
   .option("--max-fee <xlm>", "let the fee rise to this when a run is late")
   .option("--runs <n>", "runs to prepay", "10")
@@ -190,15 +207,15 @@ jobs
   .option("--keeper <address>", "only this keeper may run it (repeatable)", (v, all: string[]) => [...all, v], [])
   .option("--dry-run", "simulate create_job and print the parameters, schedule, deposit and fee; send nothing")
   .action(async (o) => {
-    const kinds = [o.every, o.daily, o.weekly].filter(Boolean).length;
-    if (kinds !== 1) throw new Error("Pass exactly one of --every, --daily or --weekly.");
+    const kinds = [o.every, o.daily, o.weekly, o.monthly].filter(Boolean).length;
+    if (kinds !== 1) throw new Error("Pass exactly one of --every, --daily, --weekly or --monthly.");
     const fee = parseAmount(o.fee);
     const params: JobParams = {
       target: o.target,
       function: o.function,
       args: (o.arg as string[]).map(parseArgSpec),
       interval: o.every ? parseDuration(o.every) : 0n,
-      schedule: o.daily ? parseDaily(o.daily) : o.weekly ? parseWeekly(o.weekly) : schedule.interval(),
+      schedule: o.daily ? parseDaily(o.daily) : o.weekly ? parseWeekly(o.weekly) : o.monthly ? parseMonthly(o.monthly) : schedule.interval(),
       start_at: o.start ? parseTime(o.start) : 0n,
       fee_per_run: fee,
       max_fee_per_run: o.maxFee ? parseAmount(o.maxFee) : 0n,
@@ -284,6 +301,20 @@ const simple = (
     });
 
 simple("fund", "Add XLM to a job's balance", (c, id, a) => c.fundJob(id, parseAmount(a!)), "Funded job #{id}.", true);
+
+jobs
+  .command("auto-fund <id> <amount>")
+  .description("Pull an approved SEP-41 allowance when a job falls below a runway")
+  .requiredOption("--below-runs <n>", "trigger when fewer than this many runs remain")
+  .option("--clear", "clear the job's auto-funding policy")
+  .action(async (id: string, amount: string, o: { belowRuns: string; clear?: boolean }) => {
+    const cron = await client(true);
+    const value = o.clear ? 0n : parseAmount(amount);
+    const below = o.clear ? 0 : Number(o.belowRuns);
+    if (!o.clear && (!Number.isSafeInteger(below) || below <= 0)) throw new Error("--below-runs must be a positive integer");
+    const { hash } = await cron.setAutoFunding(BigInt(id), value, below);
+    sent(hash, { job_id: BigInt(id), amount: value, below_runs: below }, o.clear ? `Cleared auto-funding for job #${id}.` : `Enabled auto-funding for job #${id}.`);
+  });
 simple("withdraw", "Take XLM back from your job", (c, id, a) => c.withdrawJobBalance(id, parseAmount(a!)), "Withdrew from job #{id}.", true);
 simple("pause", "Pause your job", (c, id) => c.setJobActive(id, false), "Paused job #{id}.");
 simple("resume", "Resume your job (clears its failure count)", (c, id) => c.setJobActive(id, true), "Resumed job #{id}.");
@@ -349,7 +380,7 @@ jobs
     const url = o.webhook ?? process.env.ALERT_WEBHOOK_URL ?? "";
     const alerts = new Alerter({
       url,
-      format: (o.format ?? process.env.ALERT_FORMAT ?? "generic") as WebhookFormat,
+      format: o.format === undefined ? parseAlertFormat(process.env.ALERT_FORMAT) : parseAlertFormat(o.format, "--format"),
       // OwnerWatch already sends each alert once per condition.
       cooldownMs: 0,
       source: `jobs of ${owner.slice(0, 6)}…`,
@@ -358,12 +389,30 @@ jobs
     const watch = new OwnerWatch({ minRuns: BigInt(o.minRuns), endsWithin: parseDuration(o.endsWithin) });
     if (!url) console.error("No --webhook or ALERT_WEBHOOK_URL: alerts are only printed.");
     const { stopped, sleep } = interruptible();
+    // Jobs already reported as underpriced, so each is reported once until its fee covers the cost again.
+    const underpriced = new Set<bigint>();
     do {
       try {
         const list = await cron.jobsOf(owner);
         for (const { alert } of watch.check(list, now())) {
           out({ ...alert, owner }, () => `${new Date().toISOString()}  [${alert.severity}] ${alert.message}`);
           await alerts.notify(alert, `${alert.kind}:${alert.details?.job}`);
+        }
+        for (const job of list) {
+          const suggestion = await estimateFee(cron, job);
+          if (!suggestion) continue;
+          if (job.fee_per_run >= suggestion.breakEvenStroops) underpriced.delete(job.id);
+          else if (!underpriced.has(job.id)) {
+            underpriced.add(job.id);
+            const alert = {
+              kind: "job_underpriced" as const,
+              severity: "warning" as const,
+              message: `job #${job.id} pays ${formatAmount(job.fee_per_run)} per run, below keeper break-even ${formatAmount(suggestion.breakEvenStroops)}`,
+              details: { job: job.id, feePerRun: job.fee_per_run, breakEven: suggestion.breakEvenStroops, suggested: suggestion.suggestedStroops },
+            };
+            out({ ...alert, owner }, () => `${new Date().toISOString()}  [warning] ${alert.message}`);
+            await alerts.notify(alert, `${alert.kind}:${job.id}`);
+          }
         }
       } catch (err) {
         console.error(`check failed: ${err instanceof Error ? err.message : err}`);
@@ -489,12 +538,23 @@ program
     // Upgrades wait for a delay from v5 on; older registries upgrade immediately.
     const [delay, upgrade] =
       version >= 5 ? await Promise.all([cron.upgradeDelay(), cron.pendingUpgrade()]) : [undefined, undefined];
-    if (json()) return out(registryView(cron.contractId, version, count, c, delay, upgrade ?? undefined), () => "");
+    // `limits()` exists from interface v6 on.
+    const limits = version >= 6 ? await cron.limits() : undefined;
+    if (json()) return out(registryView(cron.contractId, version, count, c, delay, upgrade ?? undefined, limits), () => "");
     console.log(
       details([
         ["Registry", `${cron.contractId} (interface v${version})`],
         ["Status", c.paused ? "paused" : "running"],
         ["Jobs created", count],
+        ["Executor", c.executor ?? "not set"],
+        ["Fee token", c.fee_token],
+        ["Stake token", c.stake_token],
+        [
+          "Limits",
+          limits
+            ? `batch ${limits.max_batch}, ${limits.max_job_keepers} keepers per job, page size ${limits.max_get_jobs_limit}`
+            : "not reported (registry before interface v6)",
+        ],
         ["Minimum stake", xlm(c.min_stake)],
         ["Unbonding", formatDuration(c.unbonding_period) + (c.unbonding_epoch ? `, in epochs of ${formatDuration(c.unbonding_epoch)}` : "")],
         ["Protocol fee", c.protocol_fee_bps ? `${c.protocol_fee_bps / 100}% to ${c.treasury}` : "none"],

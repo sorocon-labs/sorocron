@@ -11,9 +11,9 @@ Everything needed to run keepers in production and to know where the contracts l
 | `keeper-bot/Dockerfile`, `keeper-bot/docker-compose.yml` | Keeper image, and a compose file with the keeper and an optional `job-monitor` service (`--profile monitor`) |
 | `deploy/systemd/` | systemd unit for the job monitor |
 | `deploy/kubernetes/keeper.yaml` | Plain Kubernetes manifests |
-| `deploy/helm/sorocron-keeper/` | Helm chart (`values.yaml`, deployment and service templates) |
-| `deploy/prometheus/alerts.yml` | Alert rules, checked with `promtool` in CI |
-| `deploy/grafana/sorocron-keeper.json` | Grafana dashboard |
+| `deploy/helm/sorocron-keeper/` | Helm chart (`values.yaml`, deployment, service, NetworkPolicy, PrometheusRule and Grafana templates) |
+| `deploy/prometheus/alerts.yml` and `deploy/helm/sorocron-keeper/files/alerts.yml` | Alert rules; the monitoring check enforces that the copies match |
+| `deploy/grafana/sorocron-keeper.json` and `deploy/helm/sorocron-keeper/files/sorocron-keeper.json` | Grafana dashboard; the monitoring check enforces that the copies match |
 | `deployments/testnet.json` | Deployed contract addresses, read by the SDK, CLI, keepers and app |
 | `deployments/mainnet.json` | Written by a mainnet deployment: addresses, multisig admin and code hashes |
 

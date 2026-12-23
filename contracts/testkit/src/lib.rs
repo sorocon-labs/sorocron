@@ -49,6 +49,11 @@ pub trait JobParamsExt {
     /// chooses the next matching slot from the current ledger.
     fn weekly(self, weekday: u32, hour: u32, minute: u32) -> Self;
 
+    /// Schedules the job monthly on `day` (clamped to month end) at
+    /// `hour:minute` UTC. Clears `start_at` so the registry chooses the next
+    /// matching slot from the current ledger.
+    fn monthly(self, day: u32, hour: u32, minute: u32) -> Self;
+
     /// Sets the contract that decides whether the job may run.
     fn with_resolver(self, resolver: &Address) -> Self;
 
@@ -69,6 +74,13 @@ impl JobParamsExt for JobParams {
 
     fn weekly(mut self, weekday: u32, hour: u32, minute: u32) -> Self {
         self.schedule = Schedule::Weekly(weekday, hour, minute);
+        self.interval = 0;
+        self.start_at = 0;
+        self
+    }
+
+    fn monthly(mut self, day: u32, hour: u32, minute: u32) -> Self {
+        self.schedule = Schedule::Monthly(day, hour, minute);
         self.interval = 0;
         self.start_at = 0;
         self

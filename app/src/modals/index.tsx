@@ -20,7 +20,6 @@ export function ConnectModal({ open, onClose }: { open: boolean; onClose: () => 
     if (open) setError(undefined);
   }, [open]);
 
-  const missing = error?.includes("isn't installed");
   return (
     <Modal
       open={open}
@@ -28,55 +27,49 @@ export function ConnectModal({ open, onClose }: { open: boolean; onClose: () => 
       locked={busy}
       size="sm"
       title="Connect a wallet"
-      description="SoroCron uses Freighter to sign transactions. Your keys never leave the extension."
+      description="SoroCron uses Stellar Wallets Kit to sign transactions. Choose Varial (formerly Freighter), xBull, Albedo, Lobstr or another Stellar wallet. Your keys never leave your wallet."
       footer={
-        missing ? (
-          <a className="btn btn-primary" href="https://www.freighter.app" target="_blank" rel="noreferrer">
-            Install Freighter <Icon name="external" size={14} />
-          </a>
-        ) : (
-          <Button
-            variant="primary"
-            data-autofocus
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              setError(undefined);
-              try {
-                await connect();
-                onClose();
-              } catch (err) {
-                setError(describe(err));
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            {busy ? "Waiting for Freighter…" : "Connect Freighter"}
-          </Button>
-        )
+        <Button
+          variant="primary"
+          data-autofocus
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            setError(undefined);
+            try {
+              await connect();
+              onClose();
+            } catch (err) {
+              setError(describe(err));
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {busy ? "Waiting for wallet…" : "Choose a wallet"}
+        </Button>
       }
     >
       <ol className="steps-list">
         {network.name === "local" ? (
           <li>
-            Open Freighter and switch to your local network: a custom network with RPC <span className="mono">{network.rpcUrl}</span> and the
+            In your wallet, add or switch to the local network: a custom network with RPC <span className="mono">{network.rpcUrl}</span> and the
             standalone passphrase.
           </li>
         ) : (
           <li>
-            Open Freighter and switch the network to <strong>{network.label}</strong>.
+            In your wallet, switch the network to <strong>{network.label}</strong>.
           </li>
         )}
         <li>Fund the account with test XLM from Friendbot if it's new.</li>
-        <li>Approve the connection request.</li>
+        <li>Pick a wallet in the picker and approve the connection request.</li>
       </ol>
       {error && (
         <div className="tx-status tx-error" role="alert">
           <Icon name="alert" />
           <div>
-            <strong>{missing ? "Freighter not found" : "Couldn't connect"}</strong>
-            <span>{missing ? "Install the extension, then reload this page." : error}</span>
+            <strong>Couldn't connect</strong>
+            <span>{error}</span>
           </div>
         </div>
       )}
@@ -184,6 +177,70 @@ export function AmountModal({
       )}
       {children}
       <TxStatus tx={tx} success={success} />
+    </Modal>
+  );
+}
+
+/** Configure the owner's allowance-backed runway for a job. */
+export function AutoFundingModal({
+  open,
+  onClose,
+  jobId,
+  send,
+}: {
+  open: boolean;
+  onClose: () => void;
+  jobId: bigint;
+  send: (amount: bigint, belowRuns: number) => Promise<Sent<unknown>>;
+}) {
+  const tx = useTx();
+  const [amountText, setAmountText] = useState("");
+  const [runsText, setRunsText] = useState("1");
+  const [error, setError] = useState<string>();
+  const pending = tx.phase === "pending";
+  const done = tx.phase === "done";
+
+  useEffect(() => {
+    if (open) {
+      setAmountText("");
+      setRunsText("1");
+      setError(undefined);
+      tx.reset();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const submit = () => {
+    try {
+      const amount = parseAmount(amountText);
+      const belowRuns = Number(runsText);
+      if (amount <= 0n || !Number.isSafeInteger(belowRuns) || belowRuns <= 0) throw new Error("Enter a positive amount and run count.");
+      setError(undefined);
+      void tx.run(() => send(amount, belowRuns));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Invalid auto-funding settings.");
+    }
+  };
+
+  return (
+    <Modal open={open} onClose={onClose} locked={pending} size="sm" title={`Auto-fund job #${jobId}`} description="Pull from your approved fee-token allowance when the runway gets low.">
+      {!done && (
+        <>
+          <Field label="Top-up amount" htmlFor="auto-fund-amount" error={error} hint="Fee-token amount pulled per top-up.">
+            <TextInput id="auto-fund-amount" value={amountText} onChange={setAmountText} inputMode="decimal" placeholder="0.0" suffix="XLM" data-autofocus disabled={pending} />
+          </Field>
+          <Field label="Trigger below runs" htmlFor="auto-fund-runs" hint="The pull happens after a run leaves fewer than this many fees.">
+            <TextInput id="auto-fund-runs" value={runsText} onChange={setRunsText} inputMode="numeric" placeholder="1" disabled={pending} />
+          </Field>
+        </>
+      )}
+      <TxStatus tx={tx} success="Auto-funding enabled" />
+      <div className="modal-footer">
+        {done ? <Button variant="primary" onClick={onClose}>Done</Button> : <>
+          <Button variant="ghost" onClick={onClose} disabled={pending}>Cancel</Button>
+          <Button variant="primary" onClick={submit} disabled={pending || !amountText || !runsText}>{pending ? "Confirming…" : "Enable auto-funding"}</Button>
+        </>}
+      </div>
     </Modal>
   );
 }

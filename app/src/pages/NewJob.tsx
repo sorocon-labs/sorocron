@@ -20,8 +20,9 @@ import { Link } from "../router";
 import { useNetwork } from "../state/network";
 import { useRegistry } from "../state/registry";
 import { useWallet } from "../state/wallet";
-import { JobBatch, MAX_JOBS_PER_BATCH, type DraftJob } from "./JobBatch";
+import { JobBatch, maxJobsPerBatch, type DraftJob } from "./JobBatch";
 import {
+  MAX_JOB_KEEPERS,
   NEW_SCHEDULE,
   KeeperFields,
   ScheduleFields,
@@ -70,7 +71,9 @@ interface ArgRow {
 }
 
 export function NewJob() {
-  const { cron, config } = useRegistry();
+  const { cron, config, limits: caps } = useRegistry();
+  const maxKeepers = caps?.max_job_keepers ?? MAX_JOB_KEEPERS;
+  const maxBatch = maxJobsPerBatch(caps);
   const { account, promptConnect } = useWallet();
   const { network } = useNetwork();
   const [step, setStep] = useState(0);
@@ -153,7 +156,7 @@ export function NewJob() {
   const plan = useMemo(() => {
     const timing = checkSchedule(when, config);
     const limits = checkLimits({ limitRuns, maxRuns, endAt, startAt, resolver });
-    const allowed = checkKeepers(keeperRows);
+    const allowed = checkKeepers(keeperRows, maxKeepers);
     const errors: Record<string, string> = { ...timing.errors, ...limits.errors, ...allowed.errors };
     const after = afterJob.trim();
     if (after && !/^\d+$/.test(after)) errors.after = "Enter a job id, like 12.";
@@ -169,7 +172,7 @@ export function NewJob() {
       keepers: allowed.keepers,
       after: after ? BigInt(after) : undefined,
     };
-  }, [when, afterJob, afterJobError, limitRuns, maxRuns, startAt, endAt, resolver, keeperRows, config]);
+  }, [when, afterJob, afterJobError, limitRuns, maxRuns, startAt, endAt, resolver, keeperRows, maxKeepers, config]);
 
   const funding = useMemo(() => {
     const fees = checkFees(fee, rampFee, maxFee);
@@ -246,7 +249,7 @@ export function NewJob() {
     setAttempted(false);
     setStep((s) => Math.min(STEPS.length - 1, s + 1));
   };
-  const batchFull = drafts.length >= MAX_JOBS_PER_BATCH;
+  const batchFull = drafts.length >= maxBatch;
   const addToBatch = () => {
     if (batchFull || ![0, 1, 2].every(valid)) return;
     const call = `${params.function}(${params.args.length} ${params.args.length === 1 ? "argument" : "arguments"})`;
@@ -273,6 +276,7 @@ export function NewJob() {
 
       <JobBatch
         drafts={drafts}
+        max={maxBatch}
         client={account ? cron : undefined}
         onRemove={(id) => setDrafts(drafts.filter((d) => d.id !== id))}
         onClear={() => setDrafts([])}
@@ -456,7 +460,7 @@ export function NewJob() {
                 </Field>
               </Disclosure>
               <Disclosure title="Only let certain keepers run it">
-                <KeeperFields rows={keeperRows} onChange={setKeeperRows} errors={attempted ? plan.errors : {}} />
+                <KeeperFields rows={keeperRows} onChange={setKeeperRows} errors={attempted ? plan.errors : {}} max={maxKeepers} />
               </Disclosure>
             </div>
           )}
@@ -629,7 +633,7 @@ export function NewJob() {
                 variant="ghost"
                 icon="plus"
                 disabled={batchFull || ![0, 1, 2].every(valid)}
-                title={batchFull ? `A batch holds at most ${MAX_JOBS_PER_BATCH} jobs` : undefined}
+                title={batchFull ? `A batch holds at most ${maxBatch} jobs` : undefined}
                 onClick={addToBatch}
               >
                 Add to batch

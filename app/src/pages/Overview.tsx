@@ -107,7 +107,7 @@ export function Overview() {
             <li>
               <span className="howto-n">1</span>
               <div>
-                <strong>Connect Freighter</strong>
+                <strong>Connect wallet</strong>
                 <p>
                   {network.name === "local"
                     ? "Add your local network to it and fund the account with the local Friendbot."

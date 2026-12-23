@@ -35,7 +35,7 @@ SoroCron replaces those servers with an open network:
 | 🚨 **Safe administration** | Emergency pause that never blocks exits; two-step admin handover; upgrades announced on-chain and delayed until keepers can unbond and leave |
 | 🤖 **Keepers in TypeScript and Rust** | Event-indexed job tracking, channel accounts, fee bidding, webhook alerts and Prometheus metrics; Docker, systemd, Kubernetes and Helm ([guide](docs/guides/keeper-deployment.md)) |
 | ⌨️ **CLI** | Create and manage jobs, stake and check keeper status from the terminal ([`keeper-bot`](keeper-bot/README.md)) |
-| 🖥️ **Web dashboard** | Browse jobs, schedule and manage your own with Freighter, stake as a keeper ([`app/`](app)) |
+| 🖥️ **Web dashboard** | Browse jobs, schedule and manage your own with Varial (formerly Freighter), xBull, Albedo, Lobstr or another Stellar wallet, stake as a keeper ([`app/`](app)) |
 | 🧰 **TypeScript SDK and React hooks** | Typed client, schedule and argument builders, readable errors, event reading ([`@sorocron/sdk`](packages/sdk), [`@sorocron/react`](packages/react)) |
 | 📚 **Docs, tutorials and examples** | A [documentation site](https://sorocon-labs.github.io/sorocron/docs/), DCA and limit-order tutorials, and 14 example contracts ([`contracts/examples`](contracts/examples)) |
 
@@ -139,7 +139,7 @@ npm run cli -- jobs watch 0            # follow a job's runs live
 npm run cli -- --json jobs list        # JSON for scripts
 ```
 
-Run the web dashboard (reads the testnet registry; connect [Freighter](https://www.freighter.app) on Testnet to sign):
+Run the web dashboard (reads the testnet registry; connect a wallet such as [Varial, formerly Freighter](https://varialwallet.com), on Testnet to sign):
 
 ```bash
 npm run dev   # http://localhost:5173
@@ -229,7 +229,9 @@ A `stellar contract invoke` example for every registry function is in [docs/cli.
 | `set_upgrade_delay(seconds)` | admin | Lengthen the wait; never shorter than `unbonding_period + unbonding_epoch` |
 | `is_due`, `due_jobs(start, limit)`, `current_fee`, `assigned_keeper`, `get_job`, `get_job_state`, `get_jobs(start, limit)`, `jobs_by_owner`, `jobs_by_owner_page(owner, start, limit)`, `job_count`, `get_keeper`, `keeper_stats`, `active_keepers`, `is_target_halted`, `config`, `limits`, `pending_admin`, `pending_job_owner`, `pending_upgrade`, `upgrade_delay`, `version` | anyone | Read-only views |
 
-`JobParams`: `target`, `function`, `args`, `schedule` (`Interval`, `Daily(hour, minute)` or `Weekly(weekday, hour, minute)`, UTC), `interval` (seconds; `0` for calendar schedules), `start_at` (unix time, `0` = now), `fee_per_run`, `max_fee_per_run` (`0` = flat fee), `max_runs` (`0` = unlimited), `end_at` (unix time, `0` = never), `resolver`, `after` (a job to follow) and `keepers` (an allowlist), the last three optional.
+`JobParams`: `target`, `function`, `args`, `schedule` (`Interval`, `Daily(hour, minute)`, `Weekly(weekday, hour, minute)` or `Monthly(day, hour, minute)`, UTC), `interval` (seconds; `0` for calendar schedules), `start_at` (unix time, `0` = now), `fee_per_run`, `max_fee_per_run` (`0` = flat fee), `max_runs` (`0` = unlimited), `end_at` (unix time, `0` = never), `resolver`, `after` (a job to follow) and `keepers` (an allowlist), the last three optional. Monthly days past the end of a month run on that month's last day.
+
+`limits()` returns `max_get_jobs_limit`, `max_batch`, `max_job_keepers`, `max_active_keepers`, `max_grace_period`, `max_unbonding_epoch` and `max_bps`. `max_active_keepers` is `0`, which means the rotation has no cap.
 
 A resolver is any contract exposing `should_run(job_id: u64) -> bool`. The full interface of every contract, as generated from the built WASM, is in [`contracts/interfaces`](contracts/interfaces); CI fails if it changes without the snapshot being updated.
 
@@ -264,7 +266,7 @@ keeper-bot/                TypeScript keeper node, CLI, and deploy/demo scripts
 keeper-rs/                 standalone keeper in Rust
 packages/sdk/              @sorocron/sdk, typed TypeScript client
 packages/react/            @sorocron/react, React hooks over the SDK
-app/                       web dashboard (Vite + React + Freighter)
+app/                       web dashboard (Vite + React + Stellar Wallets Kit)
 book/                      documentation site (mdBook) built from docs/
 deploy/                    systemd, Kubernetes and Helm files for keepers
 deployments/               deployed contract addresses per network
