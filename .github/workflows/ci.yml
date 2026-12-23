@@ -36,7 +36,7 @@ jobs:
       - name: Stellar CLI version check (issue #348)
         run: bash scripts/test-check-stellar-cli.sh
       # soroban-sdk 28+ only builds contract WASM through `stellar contract build`.
-      - uses: stellar/stellar-cli@v30.0.1
+      - uses: stellar/stellar-cli@v30.1.0
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets -- -D warnings
       # Built before the tests: the upgrade test installs the real registry WASM.
@@ -112,7 +112,7 @@ jobs:
           targets: wasm32v1-none
           components: llvm-tools-preview
       - uses: Swatinem/rust-cache@v2
-      - uses: stellar/stellar-cli@v30.0.1
+      - uses: stellar/stellar-cli@v30.1.0
       - uses: taiki-e/install-action@cargo-llvm-cov
       # The upgrade test installs the built registry WASM.
       - run: stellar contract build
@@ -179,7 +179,7 @@ jobs:
         with:
           targets: wasm32v1-none
       - uses: Swatinem/rust-cache@v2
-      - uses: stellar/stellar-cli@v30.0.1
+      - uses: stellar/stellar-cli@v30.1.0
       - run: stellar contract build
       - uses: actions/setup-node@v7
         with:
@@ -376,7 +376,7 @@ jobs:
         with:
           targets: wasm32v1-none
       - uses: Swatinem/rust-cache@v2
-      - uses: stellar/stellar-cli@v30.0.1
+      - uses: stellar/stellar-cli@v30.1.0
       - run: stellar contract build
       - run: cargo test --locked
       - uses: dtolnay/rust-toolchain@1.93
