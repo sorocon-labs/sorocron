@@ -79,5 +79,6 @@ check: lint build test
     npm test
     npm run build
     node scripts/prepare-npm.mjs
+    bash scripts/check-examples.sh
     node scripts/prepare-book.mjs
     mdbook build book

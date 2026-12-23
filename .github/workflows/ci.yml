@@ -255,6 +255,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Check example READMEs and index links
+        run: bash scripts/check-examples.sh
       - uses: taiki-e/install-action@v2
         with:
           tool: mdbook
