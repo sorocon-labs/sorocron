@@ -41,6 +41,63 @@ describe("jobsByOwner", () => {
   });
 });
 
+describe("dueJobs (#383)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** A registry holding ids `0..count - 1`, of which `due` are due. */
+  async function connect(count: bigint, due: bigint[], limits?: () => Promise<unknown>) {
+    const dueJobs = vi.fn(async ({ start, limit }: { start: bigint; limit: number }) => ({
+      result: due.filter((id) => id >= start && id < start + BigInt(limit)),
+    }));
+    const client = { spec: undefined, job_count: async () => ({ result: count }), due_jobs: dueJobs, ...(limits && { limits }) };
+    vi.spyOn(contract.Client, "from").mockResolvedValue(client as never);
+    return { cron: await SoroCron.connect({ network: TESTNET }), dueJobs };
+  }
+  const pagesOf = (n: number) => async () => ({ result: { max_get_jobs_limit: n } });
+
+  it("reads one page, by default as large as the registry allows", async () => {
+    const { cron, dueJobs } = await connect(9n, [1n, 4n], pagesOf(3));
+    expect(await cron.dueJobs(0n, 5)).toEqual([1n, 4n]);
+    expect(dueJobs).toHaveBeenLastCalledWith({ start: 0n, limit: 5 });
+    expect(await cron.dueJobs(3n)).toEqual([4n]);
+    expect(dueJobs).toHaveBeenLastCalledWith({ start: 3n, limit: 3 });
+  });
+
+  it("allDueJobs reads past short and empty pages and stops at jobCount()", async () => {
+    // Pages of 3 over 8 ids: one due, none due, one due.
+    const { cron, dueJobs } = await connect(8n, [1n, 7n], pagesOf(3));
+    expect(await cron.allDueJobs()).toEqual([1n, 7n]);
+    expect(dueJobs.mock.calls.map(([args]) => args)).toEqual([
+      { start: 0n, limit: 3 },
+      { start: 3n, limit: 3 },
+      { start: 6n, limit: 3 },
+    ]);
+  });
+
+  it("allDueJobs reads no extra page when jobCount() is a multiple of the page size", async () => {
+    const { cron, dueJobs } = await connect(6n, [5n], pagesOf(3));
+    expect(await cron.allDueJobs()).toEqual([5n]);
+    expect(dueJobs).toHaveBeenCalledTimes(2);
+  });
+
+  it("allDueJobs reads nothing from an empty registry", async () => {
+    const { cron, dueJobs } = await connect(0n, [], pagesOf(3));
+    expect(await cron.allDueJobs()).toEqual([]);
+    expect(dueJobs).not.toHaveBeenCalled();
+  });
+
+  it("allDueJobs uses PAGE_SIZE on registries without limits()", async () => {
+    const { cron, dueJobs } = await connect(BigInt(PAGE_SIZE + 1), [BigInt(PAGE_SIZE)]);
+    expect(await cron.allDueJobs()).toEqual([BigInt(PAGE_SIZE)]);
+    expect(dueJobs.mock.calls.map(([args]) => args)).toEqual([
+      { start: 0n, limit: PAGE_SIZE },
+      { start: BigInt(PAGE_SIZE), limit: PAGE_SIZE },
+    ]);
+  });
+});
+
 describe("PAGE_SIZE", () => {
   it("matches the registry's MAX_GET_JOBS_LIMIT", () => {
     const src = readFileSync(new URL("../../../contracts/registry/src/lib.rs", import.meta.url), "utf8");
