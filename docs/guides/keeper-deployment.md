@@ -122,9 +122,20 @@ ServiceMonitors with a certain label, add it under
 
 Both run one replica (see "One process per key"), drop all Linux
 capabilities, mount the root filesystem read-only, and use `/healthz` as
-liveness and readiness probes. Images are published to
-`ghcr.io/sorocon-labs/sorocron-keeper` by the release workflow; you can also
-build your own with `docker build -f keeper-bot/Dockerfile .`.
+liveness and readiness probes. The release workflow publishes both
+`ghcr.io/sorocon-labs/sorocron-keeper` (TypeScript) and
+`ghcr.io/sorocon-labs/sorocron-keeper-rs` (Rust) with the same semver and
+`latest` tags. Choose one explicitly in Helm:
+
+```bash
+helm install keeper deploy/helm/sorocron-keeper \
+  --set image.repository=ghcr.io/sorocon-labs/sorocron-keeper-rs \
+  --set image.tag=latest
+```
+
+You can build either image locally with
+`docker build -f keeper-bot/Dockerfile .` or
+`docker build -f keeper-rs/Dockerfile .`.
 
 [`deploy/kubernetes/keeper.yaml`](../../deploy/kubernetes/keeper.yaml) sets the same variables with the same defaults as the chart. CI fails if they drift apart (`scripts/check-k8s-parity.sh`). Each variable is described in [configuration](../configuration.md).
 

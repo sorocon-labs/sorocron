@@ -67,6 +67,8 @@ export interface TickDeps {
   quarantine?: Quarantine;
   /** Simulate only: log what would run and never restore, sign or send. */
   dryRun?: boolean;
+  /** One bounded loss per interval covers the registry's periodic TTL rent. */
+  rentSubsidy?: { maxStroops: bigint; intervalSeconds: bigint; lastAt: bigint };
 }
 
 /** What one tick did, for metrics. Every due job lands in exactly one bucket. */
@@ -210,7 +212,17 @@ export async function tick(deps: TickDeps, now: bigint): Promise<TickSummary> {
     const runLabel = `jobs ${runnable.map((j) => j.id).join(",")}`;
     let refusal: string | undefined;
     if (deps.feeIsNative) {
-      if (earned - cost < (deps.minProfitStroops ?? 0n)) refusal = `unprofitable (earns ${earned}, costs ~${cost} stroops)`;
+      if (earned - cost < (deps.minProfitStroops ?? 0n)) {
+        const subsidy = deps.rentSubsidy;
+        const loss = cost - earned;
+        const available = subsidy && now - subsidy.lastAt >= subsidy.intervalSeconds;
+        if (subsidy && available && loss <= subsidy.maxStroops) {
+          subsidy.lastAt = now;
+          deps.log(`${runLabel}: accepting ${loss} stroops of periodic registry TTL rent`);
+        } else {
+          refusal = `unprofitable (earns ${earned}, costs ~${cost} stroops)`;
+        }
+      }
     } else if (deps.maxCostPerJob && cost > deps.maxCostPerJob * BigInt(runnable.length)) {
       refusal = `too costly (~${cost} stroops for ${runnable.length} job(s), above MAX_COST_PER_JOB_STROOPS)`;
     }

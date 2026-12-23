@@ -18,6 +18,7 @@ import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command } from "commander";
+import type { xdr } from "@stellar/stellar-sdk";
 import {
   SoroCron,
   SoroCronError,
@@ -169,6 +170,10 @@ jobs
         ["Keepers", job.keepers?.length ? job.keepers.join(", ") : "any staked keeper"],
       ]),
     );
+    const suggestion = await cron.suggestFee({ target: job.target, function: job.function, args: job.args as xdr.ScVal[] }).catch(() => undefined);
+    if (suggestion && job.fee_per_run < suggestion.breakEvenStroops) {
+      console.log(`Warning: job #${id} is underpriced (${xlm(job.fee_per_run)} per run; keeper break-even is ~${xlm(suggestion.breakEvenStroops)}). Suggested fee: ${xlm(suggestion.suggestedStroops)}.`);
+    }
   });
 
 jobs
@@ -380,6 +385,19 @@ jobs
         for (const { alert } of watch.check(list, now())) {
           out({ ...alert, owner }, () => `${new Date().toISOString()}  [${alert.severity}] ${alert.message}`);
           await alerts.notify(alert, `${alert.kind}:${alert.details?.job}`);
+        }
+        for (const job of list) {
+          const suggestion = await cron.suggestFee({ target: job.target, function: job.function, args: job.args as xdr.ScVal[] }).catch(() => undefined);
+          if (suggestion && job.fee_per_run < suggestion.breakEvenStroops) {
+            const alert = {
+              kind: "job_underpriced" as const,
+              severity: "warning" as const,
+              message: `job #${job.id} pays ${formatAmount(job.fee_per_run)} per run, below keeper break-even ${formatAmount(suggestion.breakEvenStroops)}`,
+              details: { job: job.id, feePerRun: job.fee_per_run, breakEven: suggestion.breakEvenStroops, suggested: suggestion.suggestedStroops },
+            };
+            out({ ...alert, owner }, () => `${new Date().toISOString()}  [warning] ${alert.message}`);
+            await alerts.notify(alert, `${alert.kind}:${job.id}`);
+          }
         }
       } catch (err) {
         console.error(`check failed: ${err instanceof Error ? err.message : err}`);

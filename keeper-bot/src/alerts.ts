@@ -21,7 +21,8 @@ export type AlertKind =
   // Owner alerts from `sorocron jobs monitor` (see ownerAlerts.ts).
   | "job_low_balance"
   | "job_paused"
-  | "job_ending";
+  | "job_ending"
+  | "job_underpriced";
 
 export interface Alert {
   kind: AlertKind;

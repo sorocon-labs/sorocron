@@ -213,6 +213,10 @@ export const settings = {
   maxCostPerJob: BigInt(num("MAX_COST_PER_JOB_STROOPS", 10_000_000)),
   /** Restore archived state for jobs when the restore's resource fee is at most this. 0 turns restores off. */
   maxRestoreFee: BigInt(num("MAX_RESTORE_FEE_STROOPS", 0)),
+  /** Maximum one-off loss accepted for the registry's periodic TTL rent. */
+  maxRentSubsidyStroops: BigInt(num("MAX_RENT_SUBSIDY_STROOPS", 2_000_000_000)),
+  /** Minimum seconds between TTL rent subsidies. */
+  rentSubsidyIntervalSeconds: BigInt(num("RENT_SUBSIDY_INTERVAL_SECONDS", 86_400)),
   /** Stake to hold: the keeper stakes up to this whenever it holds less. 0 turns top-ups off. */
   topUpStakeTo: XLM(num("TOPUP_STAKE_TO_XLM", 0)),
 };
