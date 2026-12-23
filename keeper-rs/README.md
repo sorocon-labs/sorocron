@@ -79,8 +79,10 @@ failing or lagging endpoint, logging `switching RPC endpoint from ... to
 key: `sorocron_keeper_rpc_up`, `sorocron_keeper_rpc_active` and
 `sorocron_keeper_rpc_latest_ledger`, with an `endpoint` label.
 
-Each tick it reads `job_count`, checks `is_due` for every job, and runs the
-due jobs in `execute_batch` transactions of up to `BATCH_SIZE`. Each batch is
+Each tick it reads `job_count`, finds the due jobs with `due_jobs(start, limit)`
+pages of `limits().max_get_jobs_limit` ids (3 simulations for 120 jobs, instead
+of one `is_due` per job; registries without `limits` still get `is_due` per
+job), and runs the due jobs in `execute_batch` transactions of up to `BATCH_SIZE`. Each batch is
 simulated first: the result says which jobs would run (resolvers, windows and
 dependencies included), and the batch is only sent if something runs and,
 when jobs pay in XLM, their fees cover the resource and inclusion fees. The
@@ -160,7 +162,7 @@ Kubernetes CronJobs can treat a non-zero exit as a failed pass.
 
 | | TypeScript (`keeper-bot`) | Rust (`keeper-rs`) |
 |---|---|---|
-| Finding due jobs | Index kept from registry events | `is_due` for every job each tick |
+| Finding due jobs | Index kept from registry events | `due_jobs` pages each tick |
 | `execute_batch` with simulation and profit check | Yes | Yes |
 | Prometheus `/metrics` and `/healthz` | Yes | Yes, core metrics with the same names |
 | Inclusion fee | Bids from recent network fees, escalates on failure | Same, or a fixed `INCLUSION_FEE` |

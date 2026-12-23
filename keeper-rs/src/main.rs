@@ -6,7 +6,8 @@
 //!   cargo run --release -- --once    one pass
 //!   cargo run --release -- --dry-run simulate only, never send
 //!
-//! Each tick it reads `job_count` and checks `is_due` for every job, then
+//! Each tick it reads `job_count` and pages through `due_jobs` (one call per
+//! `max_get_jobs_limit` ids; `is_due` per job on registries without it), then
 //! runs the due jobs in `execute_batch` transactions of up to `BATCH_SIZE`.
 //! Each batch is simulated first and only sent when something in it runs
 //! and, for jobs paid in XLM, the fees cover the network cost. With
@@ -217,6 +218,31 @@ impl Quarantine {
     }
 }
 
+/// The due job ids among `0..count`, in id order. Pages through
+/// `due_jobs` (one simulation per `max_get_jobs_limit` ids, so 3 for 120
+/// jobs) instead of one `is_due` simulation per job; falls back to `is_due`
+/// per job when the registry has no `limits`.
+async fn find_due(registry: &Registry, count: u64) -> Result<Vec<u64>, tx::Error> {
+    let mut due = Vec::new();
+    if count == 0 {
+        return Ok(due);
+    }
+    let Some(page) = registry.due_page_size().await? else {
+        for job_id in 0..count {
+            if registry.is_due(job_id).await? {
+                due.push(job_id);
+            }
+        }
+        return Ok(due);
+    };
+    let mut start = 0;
+    while start < count {
+        due.extend(registry.due_jobs(start, page).await?);
+        start = start.saturating_add(u64::from(page));
+    }
+    Ok(due)
+}
+
 /// One pass: finds the due jobs and runs them in batches. Each source (the
 /// keeper, or each channel account) has at most one batch in flight, so
 /// with N channels N batches go out at once and no account ever reuses a
@@ -233,12 +259,7 @@ async fn tick(
     let mut summary = TickSummary::default();
     quarantine.next();
     let count = registry.job_count().await?;
-    let mut due = Vec::new();
-    for job_id in 0..count {
-        if registry.is_due(job_id).await? {
-            due.push(job_id);
-        }
-    }
+    let mut due = find_due(registry, count).await?;
     summary.due = due.len() as u64;
     let waiting = due.len();
     due.retain(|id| !quarantine.until.contains_key(id));
