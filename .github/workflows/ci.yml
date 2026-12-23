@@ -20,6 +20,8 @@ jobs:
           targets: wasm32v1-none
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      - name: Stellar CLI version check (issue #348)
+        run: bash scripts/test-check-stellar-cli.sh
       # soroban-sdk 28+ only builds contract WASM through `stellar contract build`.
       - uses: stellar/stellar-cli@v30.0.1
       - run: cargo fmt --all --check
