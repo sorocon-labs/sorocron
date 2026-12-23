@@ -229,6 +229,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Registry event decoders are up to date (issue #425)
+        # registryEvents.test.ts only notices a missing event or field. This
+        # also catches a changed field type, a reorder or a hand edit. To fix
+        # it, run `just events` and commit the result.
+        run: |
+          python3 scripts/gen-events.py
+          git diff --exit-code -- packages/sdk/src/registryEvents.ts || {
+            echo "::error file=packages/sdk/src/registryEvents.ts::Out of date: run 'just events' and commit the result"
+            exit 1
+          }
       - uses: actions/setup-node@v7
         with:
           node-version: 22
