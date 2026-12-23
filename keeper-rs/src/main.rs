@@ -28,6 +28,7 @@ mod config;
 mod endpoints;
 mod fees;
 mod metrics;
+mod job_index;
 mod registry;
 mod topup;
 mod tx;
