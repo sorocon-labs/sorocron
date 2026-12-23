@@ -17,8 +17,8 @@ process.chdir(fileURLToPath(new URL("..", import.meta.url)));
 
 const METRIC = /sorocron_keeper_[a-z_]+/g;
 const sources = [
-  ...readdirSync("keeper-bot/src").filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts")).map((f) => join("keeper-bot/src", f)),
-  ...readdirSync("keeper-rs/src").filter((f) => f.endsWith(".rs")).map((f) => join("keeper-rs/src", f)),
+  ...readdirSync("keeper-bot/src").filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts")).map((f) => join("keeper-bot/src", f).replaceAll("\\", "/")),
+  ...readdirSync("keeper-rs/src").filter((f) => f.endsWith(".rs")).map((f) => join("keeper-rs/src", f).replaceAll("\\", "/")),
 ];
 const exported = new Set(sources.flatMap((f) => [...readFileSync(f, "utf8").matchAll(/"(sorocron_keeper_[a-z_]+)"/g)].map((m) => m[1])));
 const exportedIn = (prefix) =>
