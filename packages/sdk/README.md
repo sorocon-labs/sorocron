@@ -23,6 +23,13 @@ for (const job of await cron.allJobs()) {
 
 Reads need no wallet. `isDue(id)` is the authoritative check (it runs the job's resolver on-chain); `jobStatus` is a free local approximation.
 
+To find due jobs without reading every job struct, use `dueJobs(start, limit)` for a single id range or `allDueJobs()` to page through `jobCount()` using the registry's page limit:
+
+```ts
+const dueIds = await cron.allDueJobs(); // every currently due job id
+const page = await cron.dueJobs(0n, 50); // due job ids in [0, 50)
+```
+
 `TESTNET` has the RPC, passphrase, explorer, Friendbot and contract ids of the public testnet deployment. `LOCAL` (a `stellar/quickstart --local` network on port 8000) and `MAINNET` have the same network defaults without contracts: deploy your own on `LOCAL`, and set an RPC provider for `MAINNET`, which has no public default. Add your contract ids to use them with `SoroCron.connect`: `{ ...LOCAL, contracts: { registry, executor, ttlGuardian, feeToken } }`.
 
 `pendingAdmin()` returns the account proposed with `propose_admin` that hasn't accepted yet, or `undefined`. On v5 registries, `pendingUpgrade()` returns an upgrade the admin has announced and when it can be applied, and `handoversTo(address)` lists jobs offered to an account that it hasn't accepted yet. On v6 registries, `limits()` returns the contract's protocol caps and `jobsByOwner()` fetches owner ids through bounded pages. Older registries continue to use the unpaged owner view:
@@ -173,6 +180,7 @@ await cron.createJob(
 | `pendingAdmin` | admin handover in progress |
 | `stake`, `beginUnbonding`, `withdrawStake`, `execute`, `executeBatch` | keeper functions |
 | `config`, `limits`, `version`, `jobCount`, `getJob`, `getJobs`, `allJobs`, `jobsByOwner`, `getKeeper`, `isDue` | views |
+| `dueJobs(start, limit?)`, `allDueJobs()` | due job ids in `[start, start + limit)`, or across every job up to `jobCount()` using the page size from `limits()` |
 | `jobsOf(owner)` | an owner's jobs as `Job` objects in id order: `jobsByOwner`, then `get_job` with at most `JOBS_OF_CONCURRENCY` (10) reads in flight, skipping jobs that no longer exist |
 | `getJobArgs` | a job's arguments as stored (`xdr.ScVal[]`), to pass back to `updateJob` unchanged |
 | `jobExecutions`, `recentExecutions` | one job's runs, newest first, or every job's recent runs, oldest first, from `JobExecuted` events. Both filter by topic on the RPC server and follow pages to the latest ledger; `recentExecutions({ limit })` keeps the newest `limit` runs and sets `truncated` on the result when it dropped older ones |

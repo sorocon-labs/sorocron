@@ -249,6 +249,29 @@ export class SoroCron {
     return (await Promise.all(pages)).flat();
   }
 
+  /**
+   * Ids of due jobs in `[start, start + limit)`. `limit` defaults to the
+   * registry's page size from `limits()` (or `PAGE_SIZE` on older registries).
+   */
+  async dueJobs(start: bigint, limit?: number): Promise<bigint[]> {
+    return this.read("due_jobs", { start, limit: limit ?? (await this.pageSize()) });
+  }
+
+  /**
+   * Ids of every due job, fetched a page at a time up to `jobCount()` with
+   * the page size from `limits()`.
+   */
+  async allDueJobs(): Promise<bigint[]> {
+    const count = await this.jobCount();
+    if (count === 0n) return [];
+    const pageSize = await this.pageSize();
+    const pages: Promise<bigint[]>[] = [];
+    for (let start = 0n; start < count; start += BigInt(pageSize)) {
+      pages.push(this.dueJobs(start, pageSize));
+    }
+    return (await Promise.all(pages)).flat();
+  }
+
   async jobsByOwner(owner: string): Promise<bigint[]> {
     if (typeof this.client["jobs_by_owner_page"] !== "function") {
       return this.read("jobs_by_owner", { owner });

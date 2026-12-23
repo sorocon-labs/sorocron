@@ -41,6 +41,108 @@ describe("jobsByOwner", () => {
   });
 });
 
+describe("dueJobs and allDueJobs (#383)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("calls due_jobs with start, limit and matches the contract interface", async () => {
+    expect(registryParams().get("due_jobs")).toEqual(["start", "limit"]);
+
+    const dueJobs = vi.fn(async () => ({ result: [1n, 3n] }));
+    const limits = vi.fn(async () => ({ result: { max_get_jobs_limit: 10 } }));
+    vi.spyOn(contract.Client, "from").mockResolvedValue({
+      spec: undefined,
+      due_jobs: dueJobs,
+      limits,
+    } as never);
+
+    const cron = await SoroCron.connect({ network: TESTNET });
+    expect(await cron.dueJobs(0n, 5)).toEqual([1n, 3n]);
+    expect(dueJobs).toHaveBeenCalledWith({ start: 0n, limit: 5 });
+    expect(limits).not.toHaveBeenCalled();
+
+    // When limit is omitted, dueJobs falls back to the registry's page limit.
+    expect(await cron.dueJobs(5n)).toEqual([1n, 3n]);
+    expect(limits).toHaveBeenCalledTimes(1);
+    expect(dueJobs).toHaveBeenLastCalledWith({ start: 5n, limit: 10 });
+  });
+
+  it("pages through jobCount() across several pages, including empty and short ones, and stops at jobCount()", async () => {
+    const dueSet = new Set<bigint>([1n, 4n, 5n, 6n]);
+    const dueJobs = vi.fn(async ({ start, limit }: { start: bigint; limit: number }) => {
+      const ids: bigint[] = [];
+      for (let id = start; id < start + BigInt(limit); id++) {
+        if (dueSet.has(id)) ids.push(id);
+      }
+      return { result: ids };
+    });
+    const limits = vi.fn(async () => ({ result: { max_get_jobs_limit: 2 } }));
+    vi.spyOn(contract.Client, "from").mockResolvedValue({
+      spec: undefined,
+      job_count: async () => ({ result: 7n }),
+      limits,
+      due_jobs: dueJobs,
+    } as never);
+
+    const cron = await SoroCron.connect({ network: TESTNET });
+    // Page [0, 2) -> [1n] (short), [2, 4) -> [] (empty), [4, 6) -> [4n, 5n] (full), [6, 8) -> [6n] (final).
+    expect(await cron.allDueJobs()).toEqual([1n, 4n, 5n, 6n]);
+    expect(limits).toHaveBeenCalledTimes(1);
+    expect(dueJobs).toHaveBeenCalledTimes(4);
+    expect(dueJobs).toHaveBeenNthCalledWith(1, { start: 0n, limit: 2 });
+    expect(dueJobs).toHaveBeenNthCalledWith(2, { start: 2n, limit: 2 });
+    expect(dueJobs).toHaveBeenNthCalledWith(3, { start: 4n, limit: 2 });
+    expect(dueJobs).toHaveBeenNthCalledWith(4, { start: 6n, limit: 2 });
+  });
+
+  it("stops exactly at jobCount() when jobCount() is a multiple of pageSize", async () => {
+    const dueJobs = vi.fn(async ({ start }: { start: bigint }) => ({ result: [start] }));
+    vi.spyOn(contract.Client, "from").mockResolvedValue({
+      spec: undefined,
+      job_count: async () => ({ result: 6n }),
+      limits: async () => ({ result: { max_get_jobs_limit: 2 } }),
+      due_jobs: dueJobs,
+    } as never);
+
+    const cron = await SoroCron.connect({ network: TESTNET });
+    expect(await cron.allDueJobs()).toEqual([0n, 2n, 4n]);
+    expect(dueJobs).toHaveBeenCalledTimes(3);
+    expect(dueJobs).toHaveBeenNthCalledWith(1, { start: 0n, limit: 2 });
+    expect(dueJobs).toHaveBeenNthCalledWith(2, { start: 2n, limit: 2 });
+    expect(dueJobs).toHaveBeenNthCalledWith(3, { start: 4n, limit: 2 });
+  });
+
+  it("returns an empty list without calling due_jobs when jobCount() is 0", async () => {
+    const dueJobs = vi.fn();
+    vi.spyOn(contract.Client, "from").mockResolvedValue({
+      spec: undefined,
+      job_count: async () => ({ result: 0n }),
+      limits: async () => ({ result: { max_get_jobs_limit: 50 } }),
+      due_jobs: dueJobs,
+    } as never);
+
+    const cron = await SoroCron.connect({ network: TESTNET });
+    expect(await cron.allDueJobs()).toEqual([]);
+    expect(dueJobs).not.toHaveBeenCalled();
+  });
+
+  it("falls back to PAGE_SIZE when limits() is unavailable", async () => {
+    const dueJobs = vi.fn(async ({ start }: { start: bigint }) => ({ result: start === 0n ? [2n] : [55n] }));
+    vi.spyOn(contract.Client, "from").mockResolvedValue({
+      spec: undefined,
+      job_count: async () => ({ result: BigInt(PAGE_SIZE + 10) }),
+      due_jobs: dueJobs,
+    } as never);
+
+    const cron = await SoroCron.connect({ network: TESTNET });
+    expect(await cron.allDueJobs()).toEqual([2n, 55n]);
+    expect(dueJobs).toHaveBeenCalledTimes(2);
+    expect(dueJobs).toHaveBeenNthCalledWith(1, { start: 0n, limit: PAGE_SIZE });
+    expect(dueJobs).toHaveBeenNthCalledWith(2, { start: BigInt(PAGE_SIZE), limit: PAGE_SIZE });
+  });
+});
+
 describe("PAGE_SIZE", () => {
   it("matches the registry's MAX_GET_JOBS_LIMIT", () => {
     const src = readFileSync(new URL("../../../contracts/registry/src/lib.rs", import.meta.url), "utf8");
