@@ -1,13 +1,19 @@
 import { useState } from "react";
-import { formatAmount, type JobParams } from "@sorocron/sdk";
+import { MAX_BATCH, formatAmount, type JobParams, type Limits } from "@sorocron/sdk";
 import { Icon } from "../components/Icon";
 import { Modal, TxStatus, useTx } from "../components/Modal";
 import { Button } from "../components/ui";
 import { Link } from "../router";
 import { describe } from "../state/registry";
 
-/** The registry's `MAX_BATCH`: `create_jobs` takes at most this many jobs. */
-export const MAX_JOBS_PER_BATCH = 20;
+/** The most jobs the SDK's `createJobs` sends at once, and the cap for registries without `limits()`. */
+export const MAX_JOBS_PER_BATCH = MAX_BATCH;
+
+/**
+ * Most jobs one batch can hold: the registry's `max_batch`, but never more
+ * than the SDK accepts, since `createJobs` refuses a larger batch itself.
+ */
+export const maxJobsPerBatch = (limits: Limits | undefined): number => Math.min(limits?.max_batch ?? MAX_JOBS_PER_BATCH, MAX_JOBS_PER_BATCH);
 
 /** A job waiting in the draft list, with what the review step showed for it. */
 export interface DraftJob {
@@ -52,11 +58,14 @@ export function totalDeposit(drafts: DraftJob[]): bigint {
  */
 export function JobBatch({
   drafts,
+  max = MAX_JOBS_PER_BATCH,
   client,
   onRemove,
   onClear,
 }: {
   drafts: DraftJob[];
+  /** Most jobs the registry takes in one batch, from `maxJobsPerBatch`. */
+  max?: number;
   client: BatchClient | undefined;
   onRemove: (id: number) => void;
   onClear: () => void;
@@ -68,6 +77,8 @@ export function JobBatch({
 
   if (drafts.length === 0 && !open) return null;
   const total = totalDeposit(drafts);
+  // Possible after switching to a network with a lower cap.
+  const tooMany = drafts.length > max;
   const count = drafts.length === 1 ? "1 job" : `${drafts.length} jobs`;
 
   const submit = () =>
@@ -91,7 +102,7 @@ export function JobBatch({
     <section className="card" aria-label="Jobs to schedule together" style={{ marginBottom: "1rem" }}>
       <header style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "1rem" }}>
         <h2 style={{ margin: 0 }}>
-          {count} to schedule together <small className="field-hint">(up to {MAX_JOBS_PER_BATCH})</small>
+          {count} to schedule together <small className="field-hint">(up to {max})</small>
         </h2>
         <span>
           Total deposit <strong>{formatAmount(total)} XLM</strong>
@@ -116,13 +127,18 @@ export function JobBatch({
           </li>
         ))}
       </ol>
+      {tooMany && (
+        <p className="field-error" role="alert">
+          This registry takes at most {max} {max === 1 ? "job" : "jobs"} in a batch. Remove {drafts.length - max} to continue.
+        </p>
+      )}
       <footer style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
         <Button variant="ghost" onClick={onClear}>
           Clear list
         </Button>
         <Button
           variant="primary"
-          disabled={!client || drafts.length === 0}
+          disabled={!client || drafts.length === 0 || tooMany}
           onClick={() => {
             tx.reset();
             setIds(undefined);
@@ -154,7 +170,7 @@ export function JobBatch({
               <Button variant="ghost" onClick={() => setOpen(false)} disabled={tx.phase === "pending"}>
                 Cancel
               </Button>
-              <Button variant="primary" data-autofocus disabled={tx.phase === "pending" || drafts.length === 0} onClick={submit}>
+              <Button variant="primary" data-autofocus disabled={tx.phase === "pending" || drafts.length === 0 || tooMany} onClick={submit}>
                 {tx.phase === "pending" ? "Confirming…" : `Deposit ${formatAmount(total)} XLM`}
               </Button>
             </>
