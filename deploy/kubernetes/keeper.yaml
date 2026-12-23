@@ -94,3 +94,25 @@ spec:
   selector: { app: sorocron-keeper }
   ports:
     - { name: metrics, port: 9464, targetPort: metrics }
+---
+# Optional hardening equivalent to Helm's networkPolicy.enabled=true. Allow
+# DNS, HTTPS RPC/webhooks, and metrics scrapes only; add an ipBlock/port pair
+# below when using a self-hosted RPC on a non-standard port.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sorocron-keeper
+spec:
+  podSelector:
+    matchLabels: { app: sorocron-keeper }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports:
+        - { port: 9464, protocol: TCP }
+      # Replace with your Prometheus namespace/pod labels in production.
+      from: [{}]
+  egress:
+    - ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+        - { port: 443, protocol: TCP }

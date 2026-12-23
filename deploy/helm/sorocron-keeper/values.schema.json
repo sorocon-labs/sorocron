@@ -59,7 +59,48 @@
       "additionalProperties": false,
       "properties": {
         "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
-        "serviceMonitor": { "type": "boolean" }
+        "serviceMonitor": { "type": "boolean" },
+        "prometheusRule": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "labels": { "type": "object", "additionalProperties": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "networkPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "egress": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "extraPorts": { "type": "array", "items": { "type": "object", "required": ["port"], "properties": { "port": { "type": "integer", "minimum": 1, "maximum": 65535 }, "protocol": { "type": "string", "enum": ["TCP", "UDP", "SCTP"] } }, "additionalProperties": false } },
+            "cidrs": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "ingress": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "namespaceSelector": { "type": "object" },
+            "podSelector": { "type": "object" }
+          }
+        }
+      }
+    },
+    "grafanaDashboard": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "label": { "type": "string", "minLength": 1 },
+        "labelValue": { "type": "string", "minLength": 1 },
+        "namespace": { "type": "string" }
       }
     },
     "resources": { "type": "object" },

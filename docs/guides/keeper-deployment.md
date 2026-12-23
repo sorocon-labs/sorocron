@@ -106,7 +106,8 @@ kubectl create secret generic sorocron-keeper \
 
 helm install keeper deploy/helm/sorocron-keeper \
   --set network=mainnet --set rpcUrl=https://your-rpc \
-  --set metrics.serviceMonitor=true
+  --set metrics.serviceMonitor=true \
+  --set networkPolicy.enabled=true
 ```
 
 Every setting in `keeper-bot/.env.example` has a value in the chart's
@@ -130,6 +131,48 @@ build your own with `docker build -f keeper-bot/Dockerfile .`.
 docker build -f keeper-rs/Dockerfile -t sorocron-keeper-rs .
 docker run --env-file keeper-bot/.env -p 9464:9464 sorocron-keeper-rs
 ```
+
+### Kubernetes network policy
+
+The Helm chart leaves `networkPolicy.enabled` off by default for clusters
+whose CNI does not enforce NetworkPolicy. Enable it to restrict the keeper to
+DNS, HTTPS RPC/webhooks, and metrics scrapes:
+
+```bash
+helm upgrade --install keeper deploy/helm/sorocron-keeper \
+  --set networkPolicy.enabled=true \
+  --set 'networkPolicy.ingress.namespaceSelector.kubernetes\.io/metadata\.name=monitoring'
+```
+
+For a self-hosted RPC on a non-standard port, add its CIDR and port together;
+the chart keeps the standard HTTPS rule and adds the explicit exception:
+
+```yaml
+networkPolicy:
+  enabled: true
+  egress:
+    cidrs: ["10.20.0.0/16"]
+    extraPorts: [{ port: 8000, protocol: TCP }]
+```
+
+The plain manifest includes the same default policy. Edit its `from` selector
+and add an `ipBlock`/port rule when applying it to a cluster with a private
+RPC. If the CNI does not support NetworkPolicy, use the Helm default (`false`)
+and enforce the equivalent egress rules at the cluster firewall.
+
+The chart can also install the monitoring resources directly:
+
+```bash
+helm upgrade --install keeper deploy/helm/sorocron-keeper \
+  --set metrics.prometheusRule.enabled=true \
+  --set metrics.prometheusRule.labels.release=kube-prometheus-stack \
+  --set grafanaDashboard.enabled=true \
+  --set grafanaDashboard.namespace=monitoring
+```
+
+The Prometheus rules and Grafana dashboard are copied from `deploy/` into the
+chart and checked for drift by `scripts/check-monitoring.mjs`, so Helm and
+standalone Prometheus/Grafana installs use the same definitions.
 
 It has no shell, so there is no Docker `HEALTHCHECK`; the Kubernetes and Helm probes check `/healthz` over HTTP instead. The `runAsUser: 1000` in `keeper.yaml` also works with it, because the binary needs no home directory or writable paths.
 

@@ -33,6 +33,27 @@ keeper:
 metrics:
   port: 9464
   serviceMonitor: false   # set true with the Prometheus Operator
+  prometheusRule:
+    enabled: false
+    labels: {}             # labels selected by the Prometheus Operator
+
+networkPolicy:
+  enabled: false
+  # Additional egress ports, for example [{ port: 8000, protocol: TCP }]
+  egress:
+    extraPorts: []
+    # CIDRs for self-hosted RPC or webhook endpoints on extraPorts.
+    cidrs: []
+  ingress:
+    # Optional selectors restricting metrics scrapes. Empty allows all namespaces/pods.
+    namespaceSelector: {}
+    podSelector: {}
+
+grafanaDashboard:
+  enabled: false
+  label: grafana_dashboard
+  labelValue: "1"
+  namespace: ""
 
 resources:
   requests: { cpu: 50m, memory: 128Mi }
