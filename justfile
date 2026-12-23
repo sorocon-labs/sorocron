@@ -67,9 +67,15 @@ docs:
 snapshots: build
     bash scripts/contract-snapshots.sh
 
+# Regenerate the SDK's registry event decoders from the interface snapshot; commit the result.
+events:
+    python3 scripts/gen-events.py
+
 # Run what CI runs on a pull request, except the end-to-end job.
 check: lint build test
     bash scripts/contract-snapshots.sh --check
+    python3 scripts/gen-events.py
+    git diff --exit-code -- packages/sdk/src/registryEvents.ts
     cargo run -p sorocron-bench --release -- --check
     cargo fmt --manifest-path keeper-rs/Cargo.toml --check
     cargo clippy --manifest-path keeper-rs/Cargo.toml --all-targets -- -D warnings

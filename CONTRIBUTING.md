@@ -44,10 +44,12 @@ or events:
 
 ```sh
 stellar contract build && scripts/contract-snapshots.sh
-python scripts/gen-events.py    # only if events.rs changed
+just events    # python3 scripts/gen-events.py; only if events.rs changed
 ```
 
-Commit the result so reviewers see the interface diff.
+Commit the result so reviewers see the interface diff. CI regenerates
+`packages/sdk/src/registryEvents.ts` too and fails if it differs from the
+committed file, so never edit it by hand.
 
 The other shared files:
 
@@ -103,6 +105,7 @@ just lint            # cargo fmt --all --check && cargo clippy --all-targets -- 
 just test-ts         # npm test: SDK, React hooks, keeper, app
 just typecheck       # npm run typecheck
 just snapshots       # rebuild and rewrite contract interface snapshots
+just events          # regenerate the SDK's registry event decoders
 just check           # everything CI runs on a PR, except the end-to-end job
 ```
 
