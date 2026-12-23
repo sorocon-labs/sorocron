@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { currentFee, describeSchedule, formatAmount, formatDuration, jobStatus, runsRemaining, type Job } from "@sorocron/sdk";
+import { currentFee, describeSchedule, formatAmount, formatDuration, jobStatus, runsRemaining, type FeeSuggestion, type Job } from "@sorocron/sdk";
+import type { xdr } from "@stellar/stellar-sdk";
 import { AssignedKeeper } from "../components/AssignedKeeper";
 import { Icon } from "../components/Icon";
 import { Address, Badge, Button, Card, Empty, Facts, Meter, PageHeader, Skeleton, StatusBadge, relative } from "../components/ui";
@@ -9,6 +10,7 @@ import { Link, navigate } from "../router";
 import { useJob } from "../state/jobs";
 import { useNow, useRegistry } from "../state/registry";
 import { useWallet } from "../state/wallet";
+import { cachedFeeSuggestion } from "../state/feeSuggestions";
 import { EditJobModal } from "./EditJob";
 import { RunHistory } from "../components/RunHistory";
 
@@ -22,6 +24,7 @@ export function JobDetail({ id }: { id: bigint }) {
   const now = useNow();
   const [dialog, setDialog] = useState<Dialog>(null);
   const [targetHalted, setTargetHalted] = useState(false);
+  const [feeSuggestion, setFeeSuggestion] = useState<FeeSuggestion>();
 
   useEffect(() => {
     let live = true;
@@ -33,6 +36,17 @@ export function JobDetail({ id }: { id: bigint }) {
     );
     return () => { live = false; };
   }, [cron, job?.target]);
+
+  useEffect(() => {
+    setFeeSuggestion(undefined);
+    if (!cron || !job) return;
+    let live = true;
+    cachedFeeSuggestion(cron, job.target, job.function, job.args).then(
+      (suggestion) => live && setFeeSuggestion(suggestion),
+      () => live && setFeeSuggestion(undefined),
+    );
+    return () => { live = false; };
+  }, [cron, job?.id, job?.target, job?.function, job?.args]);
 
   const crumbs = (
     <span className="crumbs">
@@ -122,6 +136,30 @@ export function JobDetail({ id }: { id: bigint }) {
           <Icon name="alert" size={16} />
           <span>
             The registry admin has halted this target, so jobs calling it cannot run. You can still withdraw the job's remaining funds or cancel it for a refund.
+          </span>
+        </div>
+      )}
+
+      {isOwner && feeSuggestion && job.fee_per_run < feeSuggestion.breakEvenStroops && (
+        <div className="callout warning" role="status" aria-label="Job fee below keeper cost">
+          <Icon name="alert" size={16} />
+          <span>
+            This job pays {formatAmount(job.fee_per_run)} XLM per run, below the current keeper break-even of {formatAmount(feeSuggestion.breakEvenStroops)} XLM.
+            <Button size="sm" onClick={() => cron && cron.updateJob(job.id, {
+              function: job.function,
+              args: job.args as xdr.ScVal[],
+              interval: job.interval,
+              schedule: job.schedule,
+              fee_per_run: feeSuggestion.suggestedStroops,
+              max_fee_per_run: job.max_fee_per_run,
+              max_runs: job.max_runs,
+              end_at: job.end_at,
+              resolver: job.resolver,
+              keepers: job.keepers,
+              after: job.after,
+            })}>
+              Update fee to {formatAmount(feeSuggestion.suggestedStroops)} XLM
+            </Button>
           </span>
         </div>
       )}
