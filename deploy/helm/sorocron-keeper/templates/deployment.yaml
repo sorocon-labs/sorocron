@@ -30,7 +30,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: keeper
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          image: {{ include "sorocron-keeper.image" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           env:
             - { name: STELLAR_NETWORK, value: {{ .Values.network | quote }} }
