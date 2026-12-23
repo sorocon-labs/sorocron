@@ -37,8 +37,8 @@ mod types;
 pub use errors::Error;
 pub use schedule::{first_calendar_run, next_run_after, ramped_fee, smooth, split_fee};
 pub use types::{
-    Config, Job, JobParams, JobSpec, JobState, JobUpdate, Keeper, KeeperStats, PendingUpgrade,
-    Schedule,
+    AutoFunding, Config, Job, JobParams, JobSpec, JobState, JobUpdate, Keeper, KeeperStats,
+    PendingUpgrade, Schedule,
 };
 
 use executor::ExecutorClient;
@@ -86,7 +86,7 @@ const MAX_BPS_SCALE: u64 = 10_000;
 pub const DEFAULT_MAX_FAILURES: u32 = 3;
 
 /// Returned by `version()`. See its doc comment.
-pub const VERSION: u32 = 7;
+pub const VERSION: u32 = 8;
 
 /// Read-only registry limits, in the units used by their corresponding views and settings.
 #[contracttype]
@@ -291,6 +291,35 @@ impl SoroCron {
         Ok(state.balance)
     }
 
+    /// Sets how a job tops itself up from the owner's allowance (`0, 0` = off).
+    // When a run leaves fewer than `below_runs` runs funded, the registry pulls
+    // `amount` of the fee token from what the owner approved for it. A failed
+    // pull emits `JobAutoFundFailed` and never reverts the run. Accepting a job
+    // handover clears the policy.
+    pub fn set_auto_funding(
+        env: Env,
+        job_id: u64,
+        amount: i128,
+        below_runs: u32,
+    ) -> Result<(), Error> {
+        let spec = storage::get_spec(&env, job_id).ok_or(Error::JobNotFound)?;
+        spec.owner.require_auth();
+        if amount == 0 && below_runs == 0 {
+            storage::remove_auto_funding(&env, job_id);
+            return Ok(());
+        }
+        if amount <= 0 || below_runs == 0 {
+            return Err(Error::InvalidSetting);
+        }
+        storage::set_auto_funding(&env, job_id, &AutoFunding { amount, below_runs });
+        Ok(())
+    }
+
+    /// Returns the configured auto-funding policy, if any.
+    pub fn get_auto_funding(env: Env, job_id: u64) -> Option<AutoFunding> {
+        storage::get_auto_funding(&env, job_id)
+    }
+
     /// Deletes a job and refunds its remaining balance to the owner.
     // Always allowed, even while the registry is paused.
     pub fn cancel_job(env: Env, job_id: u64) -> Result<i128, Error> {
@@ -398,6 +427,8 @@ impl SoroCron {
         new_owner.require_auth();
 
         storage::remove_pending_owner(&env, job_id);
+        // The policy pulls from the owner, so only the new owner may set one.
+        storage::remove_auto_funding(&env, job_id);
         storage::remove_owner_job(&env, &spec.owner, job_id);
         storage::add_owner_job(&env, &new_owner, job_id);
         let previous = core::mem::replace(&mut spec.owner, new_owner.clone());
@@ -1268,6 +1299,46 @@ fn authorize_keeper(
     Ok((executor, info))
 }
 
+/// Tops a job up from its owner's allowance when a run left it short. Only
+/// for a job that can run again, and a failed pull never fails the run.
+fn auto_fund(env: &Env, config: &Config, job_id: u64, spec: &JobSpec, state: &mut JobState) {
+    if !state.active || (spec.max_runs != 0 && state.runs >= spec.max_runs) {
+        return;
+    }
+    let Some(AutoFunding { amount, below_runs }) = storage::get_auto_funding(env, job_id) else {
+        return;
+    };
+    if state.balance >= spec.fee_per_run.saturating_mul(i128::from(below_runs)) {
+        return;
+    }
+    let me = env.current_contract_address();
+    let pulled = token::Client::new(env, &config.fee_token).try_transfer_from(
+        &me,
+        &spec.owner,
+        &me,
+        &amount,
+    );
+    let owner = spec.owner.clone();
+    if matches!(pulled, Ok(Ok(()))) {
+        state.balance += amount;
+        events::JobAutoFunded {
+            job_id,
+            owner,
+            amount,
+            balance: state.balance,
+        }
+        .publish(env);
+    } else {
+        events::JobAutoFundFailed {
+            job_id,
+            owner,
+            amount,
+            balance: state.balance,
+        }
+        .publish(env);
+    }
+}
+
 /// Runs one job if this keeper may run it now, records the outcome and adds
 /// the earnings to `payout`. Nothing is written when it returns an error.
 fn run_job(
@@ -1343,6 +1414,7 @@ fn run_job(
             .publish(env);
         }
     }
+    auto_fund(env, config, job_id, &spec, &mut state);
     storage::set_state(env, job_id, &state);
 
     if state.balance < spec.fee_per_run {

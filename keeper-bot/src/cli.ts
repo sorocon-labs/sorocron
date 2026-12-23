@@ -286,6 +286,20 @@ const simple = (
     });
 
 simple("fund", "Add XLM to a job's balance", (c, id, a) => c.fundJob(id, parseAmount(a!)), "Funded job #{id}.", true);
+
+jobs
+  .command("auto-fund <id> <amount>")
+  .description("Pull an approved SEP-41 allowance when a job falls below a runway")
+  .requiredOption("--below-runs <n>", "trigger when fewer than this many runs remain")
+  .option("--clear", "clear the job's auto-funding policy")
+  .action(async (id: string, amount: string, o: { belowRuns: string; clear?: boolean }) => {
+    const cron = await client(true);
+    const value = o.clear ? 0n : parseAmount(amount);
+    const below = o.clear ? 0 : Number(o.belowRuns);
+    if (!o.clear && (!Number.isSafeInteger(below) || below <= 0)) throw new Error("--below-runs must be a positive integer");
+    const { hash } = await cron.setAutoFunding(BigInt(id), value, below);
+    sent(hash, { job_id: BigInt(id), amount: value, below_runs: below }, o.clear ? `Cleared auto-funding for job #${id}.` : `Enabled auto-funding for job #${id}.`);
+  });
 simple("withdraw", "Take XLM back from your job", (c, id, a) => c.withdrawJobBalance(id, parseAmount(a!)), "Withdrew from job #{id}.", true);
 simple("pause", "Pause your job", (c, id) => c.setJobActive(id, false), "Paused job #{id}.");
 simple("resume", "Resume your job (clears its failure count)", (c, id) => c.setJobActive(id, true), "Resumed job #{id}.");

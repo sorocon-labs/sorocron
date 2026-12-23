@@ -303,9 +303,15 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: mdbook
-      - run: node scripts/prepare-book.mjs
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
       # prepare-book generates the SDK and React API reference with TypeDoc;
-      # fail the docs job if the public declarations no longer document.
+      # it fails the docs job if the public declarations no longer document.
+      - run: npm ci
+      - run: node scripts/prepare-book.mjs
       # Links between repository files, checked offline (no network), after
       # prepare-book.mjs has rewritten them for the site in book/src.
       # book/SUMMARY.md points at book/src paths, which are checked there.

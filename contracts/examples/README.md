@@ -24,7 +24,7 @@ Adding a new example? Follow the
 | [`auto-compound`](auto-compound/README.md) | `harvest()` then `compound()` | Chaining two jobs with `after` |
 | [`vesting`](vesting/README.md) | `release_vested(beneficiary)` monthly | Releasing vested tokens without anyone remembering to |
 | [`dca`](dca/README.md) | `swap_tranche()` daily | Dollar-cost averaging through a Soroswap router that can't be drained ([walkthrough](../../docs/tutorials/dca.md)) |
-| [`subscription`](subscription/README.md) | `charge(subscriber)` each period | Recurring payments pulled from a SEP-41 allowance, at most once per period |
+| [`subscription`](subscription/README.md) | `charge(subscriber)` each period | Recurring payments pulled from a SEP-41 allowance, at most once per period ([tutorial](../../docs/tutorials/subscriptions.md)) |
 | [`payroll`](payroll/README.md) | `pay()` monthly | One run pays a whole recipient list, at most once per period |
 | [`limit-order`](limit-order/README.md) | `fill()` | A limit order that fills once the market reaches the limit ([tutorial](../../docs/tutorials/limit-order.md)) |
 | [`liquidation-position`](liquidation-position/README.md) | `liquidate()` | A lending position liquidated once its health factor drops below 1 ([tutorial](../../docs/tutorials/liquidation.md)) |

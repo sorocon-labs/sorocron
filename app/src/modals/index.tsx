@@ -188,6 +188,70 @@ export function AmountModal({
   );
 }
 
+/** Configure the owner's allowance-backed runway for a job. */
+export function AutoFundingModal({
+  open,
+  onClose,
+  jobId,
+  send,
+}: {
+  open: boolean;
+  onClose: () => void;
+  jobId: bigint;
+  send: (amount: bigint, belowRuns: number) => Promise<Sent<unknown>>;
+}) {
+  const tx = useTx();
+  const [amountText, setAmountText] = useState("");
+  const [runsText, setRunsText] = useState("1");
+  const [error, setError] = useState<string>();
+  const pending = tx.phase === "pending";
+  const done = tx.phase === "done";
+
+  useEffect(() => {
+    if (open) {
+      setAmountText("");
+      setRunsText("1");
+      setError(undefined);
+      tx.reset();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const submit = () => {
+    try {
+      const amount = parseAmount(amountText);
+      const belowRuns = Number(runsText);
+      if (amount <= 0n || !Number.isSafeInteger(belowRuns) || belowRuns <= 0) throw new Error("Enter a positive amount and run count.");
+      setError(undefined);
+      void tx.run(() => send(amount, belowRuns));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Invalid auto-funding settings.");
+    }
+  };
+
+  return (
+    <Modal open={open} onClose={onClose} locked={pending} size="sm" title={`Auto-fund job #${jobId}`} description="Pull from your approved fee-token allowance when the runway gets low.">
+      {!done && (
+        <>
+          <Field label="Top-up amount" htmlFor="auto-fund-amount" error={error} hint="Fee-token amount pulled per top-up.">
+            <TextInput id="auto-fund-amount" value={amountText} onChange={setAmountText} inputMode="decimal" placeholder="0.0" suffix="XLM" data-autofocus disabled={pending} />
+          </Field>
+          <Field label="Trigger below runs" htmlFor="auto-fund-runs" hint="The pull happens after a run leaves fewer than this many fees.">
+            <TextInput id="auto-fund-runs" value={runsText} onChange={setRunsText} inputMode="numeric" placeholder="1" disabled={pending} />
+          </Field>
+        </>
+      )}
+      <TxStatus tx={tx} success="Auto-funding enabled" />
+      <div className="modal-footer">
+        {done ? <Button variant="primary" onClick={onClose}>Done</Button> : <>
+          <Button variant="ghost" onClick={onClose} disabled={pending}>Cancel</Button>
+          <Button variant="primary" onClick={submit} disabled={pending || !amountText || !runsText}>{pending ? "Confirming…" : "Enable auto-funding"}</Button>
+        </>}
+      </div>
+    </Modal>
+  );
+}
+
 // ---------------------------------------------------------------- transfer
 
 /**

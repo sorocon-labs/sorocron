@@ -28,6 +28,9 @@ mod cli;
 mod config;
 mod endpoints;
 mod fees;
+// Not used by the tick yet: it pages `due_jobs` until this is wired in (#137).
+#[allow(dead_code)]
+mod job_index;
 mod metrics;
 mod registry;
 mod topup;

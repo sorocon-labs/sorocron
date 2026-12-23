@@ -208,10 +208,7 @@ fn run() -> std::vec::Vec<Row> {
     // A resolver adds a cross-contract call to the execution path. Payroll's
     // empty recipient list makes its resolver return false, so this measures
     // the guarded path without introducing a second transfer workload.
-    let payroll_id = env.register(
-        payroll::WASM,
-        (owner.clone(), token.clone(), INTERVAL),
-    );
+    let payroll_id = env.register(payroll::WASM, (owner.clone(), token.clone(), INTERVAL));
     let payroll_params = registry::JobParams {
         target: payroll_id.clone(),
         function: Symbol::new(&env, "pay"),

@@ -26,6 +26,7 @@ const chapters = {
   "docs/tutorial.md": "tutorial.md",
   "docs/cli.md": "cli.md",
   "docs/tutorials/dca.md": "tutorials/dca.md",
+  "docs/tutorials/subscriptions.md": "tutorials/subscriptions.md",
   "docs/tutorials/limit-order.md": "tutorials/limit-order.md",
   "docs/tutorials/liquidation.md": "tutorials/liquidation.md",
   "docs/tutorials/ttl-guardian.md": "tutorials/ttl-guardian.md",
@@ -116,11 +117,16 @@ function main() {
   // Keep the public SDK surface generated from TypeScript declarations rather
   // than maintaining a second, inevitably stale API reference by hand.
   const typedoc = spawnSync(
-    process.platform === "win32" ? "npx.cmd" : "npx",
+    process.execPath,
     [
-      "typedoc",
+      // The version package-lock.json pins; needs `npm ci` first.
+      join(root, "node_modules", "typedoc", "bin", "typedoc"),
       "--plugin",
       "typedoc-plugin-markdown",
+      "--tsconfig",
+      "packages/react/tsconfig.json",
+      "--readme",
+      "none",
       "--entryPointStrategy",
       "expand",
       "--out",

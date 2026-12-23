@@ -193,7 +193,7 @@ mod test {
         testutils::{Address as _, Events as _},
         vec, Address, Event, Vec,
     };
-    use sorocron_testkit::Harness;
+    use sorocron_testkit::{Harness, JobParamsExt};
 
     const PERIOD: u64 = 2_592_000; // 30 days
     const ONE_TOKEN: i128 = 10_000_000; // 7-decimal SEP-41
@@ -379,7 +379,8 @@ mod test {
             });
         }
         payroll.set_recipients(&recipients);
-        h.sac.mint(&payroll.address, &(ONE_TOKEN * MAX_RECIPIENTS as i128));
+        h.sac
+            .mint(&payroll.address, &(ONE_TOKEN * MAX_RECIPIENTS as i128));
 
         // The payroll is both the target and resolver. This exercises the
         // registry's resolver call and all twenty token transfers in one job.

@@ -178,6 +178,14 @@ pub struct JobState {
     pub leader_runs: u32,
 }
 
+/// Owner-approved fee-token funding pulled when a run would leave a job short.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AutoFunding {
+    pub amount: i128,
+    pub below_runs: u32,
+}
+
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Keeper {
@@ -269,6 +277,8 @@ pub enum DataKey {
     JobTouched(u64),
     /// Temporary: when the admin last un-halted a target.
     TargetResumed(Address),
+    /// Auto-funding policy for a job.
+    AutoFunding(u64),
     /// When assigned windows last restarted for every job (unpause, window
     /// or minimum-stake change, keeper rotation change).
     RegistryResumed,
