@@ -40,7 +40,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32v1-none
-      - uses: stellar/stellar-cli@v30.0.1
+      - uses: stellar/stellar-cli@v30.1.0
       - run: stellar contract build
       - name: Extract release notes from CHANGELOG.md
         run: node scripts/changelog-release.mjs "$GITHUB_REF_NAME" --body "$RUNNER_TEMP/release-notes.md"
@@ -166,7 +166,7 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Build package
@@ -187,7 +187,7 @@ jobs:
       redeploy: ${{ steps.check.outputs.redeploy }}
     steps:
       - uses: actions/checkout@v7
-      - uses: stellar/stellar-cli@v30.0.1
+      - uses: stellar/stellar-cli@v30.1.0
       - id: check
         env:
           FORCE: ${{ github.event_name == 'push' || inputs.redeploy == true }}
@@ -233,7 +233,7 @@ jobs:
         with:
           targets: wasm32v1-none
       - uses: Swatinem/rust-cache@v2
-      - uses: stellar/stellar-cli@v30.0.1
+      - uses: stellar/stellar-cli@v30.1.0
       - run: stellar contract build
       - uses: actions/setup-node@v7
         with:

@@ -37,7 +37,7 @@ jobs:
             gh pr list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json number -q '.[].number'
             echo EOF
           } >> "$GITHUB_OUTPUT"
-      - uses: actions/labeler@v6
+      - uses: actions/labeler@v7
         if: github.event_name == 'pull_request' || steps.prs.outputs.numbers != ''
         with:
           sync-labels: true
