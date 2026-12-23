@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { SoroCron, type Config, type Job, type Keeper, type KeeperStats, type PendingUpgrade } from "@sorocron/sdk";
-import { signTransaction } from "@stellar/freighter-api";
+import { checkWalletNetwork, signTx } from "./wallet-kit";
 import { networkKey, useNetwork } from "./network";
 
 export const REPO_URL = "https://github.com/sorocon-labs/sorocron";
@@ -83,7 +83,18 @@ export function RegistryProvider({ account, children }: { account?: string; chil
       setLoading(false);
       return;
     }
-    SoroCron.connect({ network, publicKey: account, signTransaction: account ? signTransaction : undefined })
+    SoroCron.connect({
+  network,
+  publicKey: account,
+  signTransaction: account
+    ? async (xdr: string, opts?: { networkPassphrase?: string }) => {
+        const wrong = await checkWalletNetwork(network);
+        if (wrong) throw new Error(wrong);
+        const signedTxXdr = await signTx(xdr, network);
+        return { signedTxXdr };
+      }
+    : undefined,
+})
       .then((client) => {
         if (cancelled) return;
         current.current = client;
