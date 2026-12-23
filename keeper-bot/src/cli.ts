@@ -489,12 +489,23 @@ program
     // Upgrades wait for a delay from v5 on; older registries upgrade immediately.
     const [delay, upgrade] =
       version >= 5 ? await Promise.all([cron.upgradeDelay(), cron.pendingUpgrade()]) : [undefined, undefined];
-    if (json()) return out(registryView(cron.contractId, version, count, c, delay, upgrade ?? undefined), () => "");
+    // `limits()` exists from interface v6 on.
+    const limits = version >= 6 ? await cron.limits() : undefined;
+    if (json()) return out(registryView(cron.contractId, version, count, c, delay, upgrade ?? undefined, limits), () => "");
     console.log(
       details([
         ["Registry", `${cron.contractId} (interface v${version})`],
         ["Status", c.paused ? "paused" : "running"],
         ["Jobs created", count],
+        ["Executor", c.executor ?? "not set"],
+        ["Fee token", c.fee_token],
+        ["Stake token", c.stake_token],
+        [
+          "Limits",
+          limits
+            ? `batch ${limits.max_batch}, ${limits.max_job_keepers} keepers per job, page size ${limits.max_get_jobs_limit}`
+            : "not reported (registry before interface v6)",
+        ],
         ["Minimum stake", xlm(c.min_stake)],
         ["Unbonding", formatDuration(c.unbonding_period) + (c.unbonding_epoch ? `, in epochs of ${formatDuration(c.unbonding_epoch)}` : "")],
         ["Protocol fee", c.protocol_fee_bps ? `${c.protocol_fee_bps / 100}% to ${c.treasury}` : "none"],

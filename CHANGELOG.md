@@ -5,6 +5,7 @@ All notable changes to SoroCron are documented here. The format follows [Keep a 
 ## [Unreleased]
 
 ### Added
+- **`sorocron registry` shows the executor, tokens and limits.** The text output and `--json` now include the executor, the fee token, the stake token and the registry's caps from `limits()` (batch size, keepers per job, page size; the full `limits` object in JSON). Registries before interface v6 have no `limits()` and show "not reported" (`limits: null` in JSON). ([#405](https://github.com/sorocon-labs/sorocron/issues/405))
 - **SDK helper for TTL Guardian `extend_many`.** `ttlGuardianManyArgs` encodes a unique list of 1–20 contract addresses plus the threshold and target in ledgers. ([#329](https://github.com/sorocon-labs/sorocron/issues/329))
 - **Payroll emits pay run and recipient list events.** `PayrollPaid` reports the recipient count and total paid, and `RecipientsSet` reports the replacement list count. ([#310](https://github.com/sorocon-labs/sorocron/issues/310))
 - **Testkit job builders cover calendars and job links.** `JobParamsExt` provides fluent daily, weekly, resolver, follower and keeper settings, and `Harness::advance_to` advances to the next weekly UTC slot. Example tests use the helpers instead of patching `JobParams` fields. ([#307](https://github.com/sorocon-labs/sorocron/issues/307))
