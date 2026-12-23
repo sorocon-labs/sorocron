@@ -58,6 +58,29 @@ test-ts:
 typecheck:
     npm run typecheck
 
+# Run the deploy checks CI runs: monitoring, Kubernetes parity and systemd units.
+check-deploy: check-monitoring check-k8s-parity verify-systemd-units
+
+# Fail if the dashboard or alerts query a metric the keepers don't export.
+check-monitoring:
+    node scripts/check-monitoring.mjs
+
+# Fail if keeper.yaml and the Helm chart defaults differ (needs helm and yq).
+check-k8s-parity:
+    bash scripts/check-k8s-parity.sh
+
+# Run systemd-analyze verify on the units in deploy/systemd (needs Docker).
+verify-systemd-units:
+    bash scripts/verify-systemd-units.sh
+
+# Run the keeper stake lifecycle on a local network with SoroCron deployed (see CONTRIBUTING.md).
+e2e-keeper-cli:
+    bash scripts/e2e-keeper-cli.sh
+
+# Replace the contract addresses in PREVIOUS (a deployment.json) with the new ones across the repo.
+sync-deployment previous next="deployments/testnet.json":
+    node scripts/sync-deployment.mjs "{{previous}}" "{{next}}"
+
 # Build the documentation site into book/build (needs mdbook).
 docs:
     node scripts/prepare-book.mjs
