@@ -99,12 +99,13 @@ describe("parseNetwork (#225)", () => {
 });
 
 describe("switching networks (#225)", () => {
-  function client(jobs: string[]) {
+  function client(jobs: string[], maxBatch = 20) {
     return {
       contractId: "",
       config: vi.fn(async () => ({})),
       allJobs: vi.fn(async () => jobs.map((fn, i) => ({ id: BigInt(i), function: fn }))),
       version: vi.fn(async () => 4),
+      limits: vi.fn(async () => ({ max_batch: maxBatch })),
     };
   }
 
@@ -182,6 +183,25 @@ describe("switching networks (#225)", () => {
     expect(window.location.hash).toBe("#/jobs");
     expect(await screen.findByText("local: localJob")).toBeTruthy();
     expect(connect.mock.calls[1][0].network.contracts.registry).toBe(DEPLOYMENT.registry);
+  });
+
+  it("reads the new registry's limits() (#386)", async () => {
+    connect.mockResolvedValueOnce(client([], 20)).mockResolvedValueOnce(client([], 7));
+    function Cap() {
+      const { limits } = useRegistry();
+      return <p>cap: {limits?.max_batch ?? "none"}</p>;
+    }
+    render(
+      <NetworkProvider localDeployment={DEPLOYMENT}>
+        <RegistryProvider>
+          <Probe />
+          <Cap />
+        </RegistryProvider>
+      </NetworkProvider>,
+    );
+    expect(await screen.findByText("cap: 20")).toBeTruthy();
+    await act(async () => screen.getByRole("button", { name: "local" }).click());
+    expect(await screen.findByText("cap: 7")).toBeTruthy();
   });
 
   it("connects to nothing on a local network without a deployment", async () => {

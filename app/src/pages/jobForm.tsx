@@ -178,7 +178,7 @@ export function checkLimits(form: LimitsForm): { errors: Errors; maxRuns: number
 
 // ---------------------------------------------------------------- keepers
 
-/** The registry's `MAX_JOB_KEEPERS`. */
+/** The registry's `MAX_JOB_KEEPERS`, for registries without `limits()`. */
 export const MAX_JOB_KEEPERS = 10;
 
 export interface KeeperRow {

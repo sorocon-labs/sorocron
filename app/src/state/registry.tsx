@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { SoroCron, type Config, type Job, type Keeper, type KeeperStats, type PendingUpgrade } from "@sorocron/sdk";
+import { SoroCron, type Config, type Job, type Keeper, type KeeperStats, type Limits, type PendingUpgrade } from "@sorocron/sdk";
 import { signTransaction } from "@stellar/freighter-api";
 import { networkKey, useNetwork } from "./network";
 
@@ -17,6 +17,8 @@ export const HANDOVER_EVERY = 4;
 export interface RegistryState {
   cron?: SoroCron;
   config?: Config;
+  /** Protocol caps, read once per registry; `undefined` until loaded and on registries without `limits()` (before v6). */
+  limits?: Limits;
   version?: number;
   /**
    * Every live job, loaded only while a page that shows registry-wide data
@@ -64,6 +66,7 @@ export function RegistryProvider({ account, children }: { account?: string; chil
   const key = networkKey(network);
   const [cron, setCron] = useState<SoroCron>();
   const [config, setConfig] = useState<Config>();
+  const [limits, setLimits] = useState<Limits>();
   const [version, setVersion] = useState<number>();
   const [jobs, setJobs] = useState<Job[]>([]);
   const [allJobsLoaded, setAllJobsLoaded] = useState(false);
@@ -83,6 +86,8 @@ export function RegistryProvider({ account, children }: { account?: string; chil
   const current = useRef<SoroCron>(undefined);
   // A refresh asked for while one was running; it runs once that finishes.
   const rerun = useRef<{ handovers: boolean } | undefined>(undefined);
+  // The caps are constants in the contract, so one successful read is enough.
+  const limitsLoaded = useRef(false);
   // How many mounted pages want the full job list.
   const allWatchers = useRef(0);
 
@@ -91,6 +96,8 @@ export function RegistryProvider({ account, children }: { account?: string; chil
     current.current = undefined;
     setCron(undefined);
     setConfig(undefined);
+    limitsLoaded.current = false;
+    setLimits(undefined);
     setVersion(undefined);
     setJobs([]);
     setAllJobsLoaded(false);
@@ -142,7 +149,7 @@ export function RegistryProvider({ account, children }: { account?: string; chil
       const stale = () => current.current !== cron;
       const wantAll = allWatchers.current > 0;
       try {
-        const [nextConfig, nextAll, nextVersion, nextKeeper, nextStats, ownedIds] = await Promise.all([
+        const [nextConfig, nextAll, nextVersion, nextKeeper, nextStats, ownedIds, nextLimits] = await Promise.all([
           cron.config(),
           // The full list only while a page shows registry-wide data (#335).
           wantAll ? cron.allJobs() : Promise.resolve(undefined),
@@ -150,6 +157,8 @@ export function RegistryProvider({ account, children }: { account?: string; chil
           account ? cron.getKeeper(account) : Promise.resolve(undefined),
           account ? cron.keeperStats(account).catch(() => undefined) : Promise.resolve(undefined),
           account && !wantAll ? cron.jobsByOwner(account) : Promise.resolve(undefined),
+          // Fails on registries before v6; the forms then use their own constants.
+          limitsLoaded.current ? Promise.resolve(undefined) : cron.limits().catch(() => undefined),
         ]);
         // The account's own jobs: from the full list when it was loaded anyway,
         // otherwise one `get_job` per id the account owns.
@@ -180,6 +189,10 @@ export function RegistryProvider({ account, children }: { account?: string; chil
         }
         if (stale()) return;
         setConfig(nextConfig);
+        if (nextLimits) {
+          limitsLoaded.current = true;
+          setLimits(nextLimits);
+        }
         if (nextAll) {
           setJobs(nextAll);
           setAllJobsLoaded(true);
@@ -236,6 +249,7 @@ export function RegistryProvider({ account, children }: { account?: string; chil
       value={{
         cron,
         config,
+        limits,
         version,
         jobs,
         allJobsLoaded,
