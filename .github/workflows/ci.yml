@@ -364,7 +364,7 @@ jobs:
           done
       - name: Unset settings keep the keeper defaults
         run: |
-          helm template keeper deploy/helm/sorocron-keeper > default.yaml && grep -qF 'ghcr.io/sorocon-labs/sorocron-keeper:' default.yaml && helm lint deploy/helm/sorocron-keeper --set keeper.implementation=rust && helm template keeper deploy/helm/sorocron-keeper --set keeper.implementation=rust > rust.yaml && grep -qF 'ghcr.io/sorocon-labs/sorocron-keeper-rs:' rust.yaml
+          helm template keeper deploy/helm/sorocron-keeper > default.yaml && grep -qF 'ghcr.io/sorocon-labs/sorocron-keeper:' default.yaml && helm lint deploy/helm/sorocron-keeper --set keeper.implementation=rust && helm template keeper deploy/helm/sorocron-keeper --set keeper.implementation=rust > rust.yaml && grep -qF 'ghcr.io/sorocon-labs/sorocron-keeper-rs:' rust.yaml && ! grep -qF 'RESYNC_EVERY_TICKS' rust.yaml
           grep "name: [A-Z_]*, value" default.yaml
           if grep -Eq "STELLAR_RPC_URLS|RESYNC_EVERY_TICKS|MAX_COST_PER_JOB_STROOPS|MAX_RESTORE_FEE_STROOPS|TOPUP_STAKE_TO_XLM" default.yaml; then
             echo "::error::A setting left unset reached the keeper's environment"
