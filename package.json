@@ -15,5 +15,8 @@
     "dev": "npm run dev -w sorocron-app",
     "keeper": "npm run keeper -w sorocron-keeper-bot",
     "cli": "npm run cli -w sorocron-keeper-bot --"
+  },
+  "devDependencies": {
+    "@vitest/coverage-v8": "^5.1.2"
   }
 }
