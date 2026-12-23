@@ -50,6 +50,7 @@
 
 - [TypeScript SDK](reference/sdk.md)
 - [React hooks](reference/react.md)
+- [Generated SDK and React API reference](reference/api/README.md)
 
 # Modules
 
