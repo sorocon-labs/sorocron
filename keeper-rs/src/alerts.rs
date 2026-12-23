@@ -132,6 +132,9 @@ type HttpsClient = Client<HttpsConnector<HttpConnector>, Full<Bytes>>;
 fn https_client() -> HttpsClient {
     use rustls_platform_verifier::ConfigVerifierExt;
     // The RPC client installs the same provider; whichever runs first wins.
+    // rustls deprecates ring only for lacking post-quantum key exchange. Keep it
+    // until the RPC client moves, so one provider serves both.
+    #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     let https = hyper_rustls::HttpsConnectorBuilder::new()
         .with_tls_config(rustls::ClientConfig::with_platform_verifier())
