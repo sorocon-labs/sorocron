@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Iterable
 
-from stellar_sdk import Keypair, Network as StellarNetwork, SorobanServer, TransactionBuilder, scval
+from stellar_sdk import Account, Keypair, SorobanServer, TransactionBuilder, scval
 from stellar_sdk.contract import Contract
 
 from .errors import SoroCronError, error_from_message
@@ -40,28 +40,37 @@ class SoroCron:
         return self.keypair.public_key
 
     def _account(self):
-        return self.server.get_account(self.public_key)
+        # Simulation does not require the source account to exist.  Use a
+        # zero-sequence account for read-only calls; writes still require the
+        # configured signing key and use the live account below.
+        if self.keypair:
+            return self.server.get_account(self.public_key)
+        return Account(Keypair.random().public_key, 0)
 
     def _arg(self, value: Any):
+        if hasattr(value, "to_xdr"):
+            return value
         if isinstance(value, str):
             if value.startswith(("G", "C")):
                 return scval.to_address(value)
             return scval.to_symbol(value)
         if isinstance(value, bool): return scval.to_bool(value)
         if isinstance(value, int): return scval.to_int128(value)
+        if isinstance(value, (list, tuple)):
+            return scval.to_vec([self._arg(item) for item in value])
         return scval.to_void()
 
     def _call(self, method: str, args: Iterable[Any] = (), send: bool = False):
         contract = Contract(self.contract_id)
         operation = contract.call(method, *(self._arg(a) for a in args))
-        if not self.keypair:
-            raise ValueError("a secret key is required to simulate this call")
         tx = (TransactionBuilder(self._account(), self.network.passphrase, base_fee=self.fee)
               .append_operation(operation).set_timeout(self.timeout).build())
         try:
             simulated = self.server.simulate_transaction(tx)
             if not send:
                 return simulated
+            if not self.keypair:
+                raise ValueError("a secret key is required for writes")
             tx = self.server.prepare_transaction(tx)
             tx.sign(self.keypair)
             return self.server.send_transaction(tx)
