@@ -5,6 +5,7 @@
 #   scripts/contract-snapshots.sh --check    fail if an interface changed
 #   scripts/contract-snapshots.sh --sizes    print a Markdown size table
 #
+# Needs the Stellar CLI version CI installs, or newer (check-stellar-cli.sh).
 # Run `stellar contract build` first. Interfaces (functions, types, errors
 # and events, as Rust) go to contracts/interfaces/<contract>.rs and sizes to
 # contracts/wasm-sizes.txt. Changing an interface is fine, but it should be
@@ -17,6 +18,8 @@ wasm_dir="$root/target/wasm32v1-none/release"
 interfaces="$root/contracts/interfaces"
 sizes="$root/contracts/wasm-sizes.txt"
 budget=60000
+
+bash "$root/scripts/check-stellar-cli.sh"
 
 shopt -s nullglob
 wasms=("$wasm_dir"/sorocron_*.wasm)

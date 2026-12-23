@@ -9,6 +9,7 @@
 // links to anything else in the repository (source files, examples,
 // deployments) become GitHub URLs.
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { dirname, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -25,6 +26,7 @@ const chapters = {
   "docs/tutorial.md": "tutorial.md",
   "docs/cli.md": "cli.md",
   "docs/tutorials/dca.md": "tutorials/dca.md",
+  "docs/tutorials/subscriptions.md": "tutorials/subscriptions.md",
   "docs/tutorials/limit-order.md": "tutorials/limit-order.md",
   "docs/tutorials/liquidation.md": "tutorials/liquidation.md",
   "docs/tutorials/ttl-guardian.md": "tutorials/ttl-guardian.md",
@@ -112,6 +114,31 @@ function main() {
     writeFileSync(dest, rewriteLinks(text, source, chapter));
   }
   cpSync(join(root, "book", "SUMMARY.md"), join(out, "SUMMARY.md"));
+  // Keep the public SDK surface generated from TypeScript declarations rather
+  // than maintaining a second, inevitably stale API reference by hand.
+  const typedoc = spawnSync(
+    process.execPath,
+    [
+      // The version package-lock.json pins; needs `npm ci` first.
+      join(root, "node_modules", "typedoc", "bin", "typedoc"),
+      "--plugin",
+      "typedoc-plugin-markdown",
+      "--tsconfig",
+      "packages/react/tsconfig.json",
+      "--readme",
+      "none",
+      "--entryPointStrategy",
+      "expand",
+      "--out",
+      join(out, "reference/api"),
+      "packages/sdk/src/index.ts",
+      "packages/react/src/index.ts",
+    ],
+    { cwd: root, stdio: "inherit" },
+  );
+  if (typedoc.status !== 0) {
+    throw new Error(`TypeDoc failed with exit code ${typedoc.status ?? "unknown"}`);
+  }
   console.log(`Wrote ${Object.keys(chapters).length} chapters to ${relative(root, out)}`);
 }
 

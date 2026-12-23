@@ -25,13 +25,16 @@ pub const PERCENTILES: [&str; 11] = [
 /// The percentiles a bid steps up through after failed sends.
 const ESCALATION: [&str; 3] = ["p90", "p95", "p99"];
 
-/// The base percentile to bid: the one `raw` names, else `p70`.
-pub fn percentile(raw: Option<&str>) -> &'static str {
+/// The base percentile to bid: the one `raw` names, `p70` when it is unset or
+/// empty, or `None` when it isn't one of [`PERCENTILES`].
+pub fn percentile(raw: Option<&str>) -> Option<&'static str> {
     let raw = raw.unwrap_or("").trim();
+    if raw.is_empty() {
+        return Some("p70");
+    }
     PERCENTILES
         .into_iter()
         .find(|p| p.eq_ignore_ascii_case(raw))
-        .unwrap_or("p70")
 }
 
 fn rank(percentile: &str) -> usize {
@@ -72,12 +75,15 @@ pub struct FeeStrategy {
 }
 
 impl FeeStrategy {
-    /// Bids `percentile` of recent fees, at most `max_fee`; with `fixed`,
-    /// always bids that instead.
+    /// Bids `percentile` (one of [`PERCENTILES`]) of recent fees, at most
+    /// `max_fee`; with `fixed`, always bids that instead.
     pub fn new(percentile: &'static str, max_fee: u32, fixed: Option<u32>) -> Self {
-        let base = self::percentile(Some(percentile));
-        let mut steps = vec![base];
-        steps.extend(ESCALATION.into_iter().filter(|p| rank(p) > rank(base)));
+        let mut steps = vec![percentile];
+        steps.extend(
+            ESCALATION
+                .into_iter()
+                .filter(|p| rank(p) > rank(percentile)),
+        );
         steps.push("max");
         FeeStrategy {
             stats: None,
@@ -179,10 +185,12 @@ mod tests {
 
     #[test]
     fn chooses_the_configured_percentile() {
-        assert_eq!(percentile(None), "p70");
-        assert_eq!(percentile(Some(" P95 ")), "p95");
-        for unknown in ["", "p75", "max", "70"] {
-            assert_eq!(percentile(Some(unknown)), "p70", "{unknown}");
+        for default in [None, Some(""), Some("  ")] {
+            assert_eq!(percentile(default), Some("p70"));
+        }
+        assert_eq!(percentile(Some(" P95 ")), Some("p95"));
+        for unknown in ["p75", "max", "70"] {
+            assert_eq!(percentile(Some(unknown)), None, "{unknown}");
         }
         assert_eq!(with_stats("p70", DEFAULT_MAX_FEE).current(), 1_070);
         assert_eq!(with_stats("p50", DEFAULT_MAX_FEE).current(), 1_050);

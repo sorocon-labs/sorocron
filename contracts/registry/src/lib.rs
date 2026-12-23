@@ -37,8 +37,8 @@ mod types;
 pub use errors::Error;
 pub use schedule::{first_calendar_run, next_run_after, ramped_fee, smooth, split_fee};
 pub use types::{
-    Config, Job, JobParams, JobSpec, JobState, JobUpdate, Keeper, KeeperStats, PendingUpgrade,
-    Schedule,
+    AutoFunding, Config, Job, JobParams, JobSpec, JobState, JobUpdate, Keeper, KeeperStats,
+    PendingUpgrade, Schedule,
 };
 
 use executor::ExecutorClient;
@@ -86,15 +86,16 @@ const MAX_BPS_SCALE: u64 = 10_000;
 pub const DEFAULT_MAX_FAILURES: u32 = 3;
 
 /// Returned by `version()`. See its doc comment.
-pub const VERSION: u32 = 7;
+pub const VERSION: u32 = 8;
 
-/// Read-only registry limits, in the units used by their corresponding views and settings.
+/// Read-only registry limits.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Limits {
     pub max_get_jobs_limit: u32,
     pub max_batch: u32,
     pub max_job_keepers: u32,
+    /// Maximum active keepers; `0` means the rotation has no cap.
     pub max_active_keepers: u32,
     pub max_grace_period: u64,
     pub max_unbonding_epoch: u64,
@@ -290,6 +291,35 @@ impl SoroCron {
         Ok(state.balance)
     }
 
+    /// Sets how a job tops itself up from the owner's allowance (`0, 0` = off).
+    // When a run leaves fewer than `below_runs` runs funded, the registry pulls
+    // `amount` of the fee token from what the owner approved for it. A failed
+    // pull emits `JobAutoFundFailed` and never reverts the run. Accepting a job
+    // handover clears the policy.
+    pub fn set_auto_funding(
+        env: Env,
+        job_id: u64,
+        amount: i128,
+        below_runs: u32,
+    ) -> Result<(), Error> {
+        let spec = storage::get_spec(&env, job_id).ok_or(Error::JobNotFound)?;
+        spec.owner.require_auth();
+        if amount == 0 && below_runs == 0 {
+            storage::remove_auto_funding(&env, job_id);
+            return Ok(());
+        }
+        if amount <= 0 || below_runs == 0 {
+            return Err(Error::InvalidSetting);
+        }
+        storage::set_auto_funding(&env, job_id, &AutoFunding { amount, below_runs });
+        Ok(())
+    }
+
+    /// Returns the configured auto-funding policy, if any.
+    pub fn get_auto_funding(env: Env, job_id: u64) -> Option<AutoFunding> {
+        storage::get_auto_funding(&env, job_id)
+    }
+
     /// Deletes a job and refunds its remaining balance to the owner.
     // Always allowed, even while the registry is paused.
     pub fn cancel_job(env: Env, job_id: u64) -> Result<i128, Error> {
@@ -315,8 +345,7 @@ impl SoroCron {
         Ok(state.balance)
     }
 
-    /// Withdraws part of a job's fee balance back to the owner, without
-    /// cancelling the job.
+    /// Withdraws part of a job's balance to its owner.
     // Allowed while the registry is paused or the target is halted (it is an
     // exit, like `cancel_job`).
     pub fn withdraw_job_balance(env: Env, job_id: u64, amount: i128) -> Result<i128, Error> {
@@ -366,8 +395,7 @@ impl SoroCron {
         Ok(())
     }
 
-    /// Starts handing a job to `new_owner`, who takes over by calling
-    /// `accept_job_owner`.
+    /// Offers a job to `new_owner`, who calls `accept_job_owner`.
     // Proposing again replaces the pending owner, and proposing the current
     // owner withdraws the proposal. Owner only.
     pub fn propose_job_owner(env: Env, job_id: u64, new_owner: Address) -> Result<(), Error> {
@@ -397,6 +425,8 @@ impl SoroCron {
         new_owner.require_auth();
 
         storage::remove_pending_owner(&env, job_id);
+        // The policy pulls from the owner, so only the new owner may set one.
+        storage::remove_auto_funding(&env, job_id);
         storage::remove_owner_job(&env, &spec.owner, job_id);
         storage::add_owner_job(&env, &new_owner, job_id);
         let previous = core::mem::replace(&mut spec.owner, new_owner.clone());
@@ -411,9 +441,9 @@ impl SoroCron {
         Ok(())
     }
 
-    /// Executes a due job: calls the target through the executor, advances
-    /// the schedule and pays the run's fee to the calling keeper (minus the
-    /// protocol fee).
+    /// Executes a due job and pays its fee to the keeper.
+    // Calls the target through the executor, advances the schedule and pays
+    // the run's fee minus the protocol fee.
     // A failed target call is still charged and recorded.
     pub fn execute(env: Env, keeper: Address, job_id: u64) -> Result<(), Error> {
         let config = storage::load_config(&env);
@@ -435,8 +465,7 @@ impl SoroCron {
         Ok(())
     }
 
-    /// Executes every job in `job_ids` that this keeper may run now, in
-    /// order, and pays all earnings in one transfer.
+    /// Executes the jobs this keeper may run now, paying in one transfer.
     // Jobs that aren't due, are reserved for another keeper, or are rejected by
     // their resolver are skipped instead of reverting the batch. Returns, per
     // input id, whether it ran (a run whose target failed still counts as run).
@@ -663,8 +692,7 @@ impl SoroCron {
         events::PausedSet { paused }.publish(&env);
     }
 
-    /// Circuit breaker for one contract: while halted, no job that calls
-    /// `target` can run, without pausing the rest of the registry.
+    /// While halted, no job that calls `target` can run.
     // Owners keep withdrawing and cancelling as usual. Works while paused.
     pub fn set_target_halted(env: Env, target: Address, halted: bool) {
         let config = storage::load_config(&env);
@@ -690,7 +718,7 @@ impl SoroCron {
         Ok(())
     }
 
-    /// Sets the minimum `interval` new jobs may schedule, at most `MAX_MIN_INTERVAL`; `0` disables the check.
+    /// Minimum `interval` of new jobs, at most `MAX_MIN_INTERVAL`; `0` = off.
     pub fn set_min_interval(env: Env, min_interval: u64) -> Result<(), Error> {
         let mut config = storage::load_config(&env);
         config.admin.require_auth();
@@ -712,8 +740,7 @@ impl SoroCron {
         events::MaxArgsSet { max_args }.publish(&env);
     }
 
-    /// Sends `protocol_fee_bps` (at most `MAX_BPS`) of every run's fee to
-    /// `treasury`. `0` turns the protocol fee off.
+    /// Share of every fee sent to `treasury`, at most `MAX_BPS`; `0` = off.
     pub fn set_protocol_fee(
         env: Env,
         protocol_fee_bps: u32,
@@ -744,9 +771,8 @@ impl SoroCron {
         events::MaxFailuresSet { max_failures }.publish(&env);
     }
 
-    /// Turns on assigned keeper windows: for `grace_period` seconds (at most
-    /// `MAX_GRACE_PERIOD`) after a run is due only its assigned keeper may
-    /// execute it; after that anyone may.
+    /// Seconds only the assigned keeper may run a due job; `0` = off.
+    // At most `MAX_GRACE_PERIOD`; after the window any keeper may run it.
     // A keeper that had its whole window and let it pass gets the miss recorded
     // in `keeper_stats`. Missing a window never costs stake: whether a run was
     // possible depends on things the job's owner controls, so a miss proves
@@ -766,8 +792,7 @@ impl SoroCron {
         Ok(())
     }
 
-    /// Groups unbonding into epochs of this many seconds, at most
-    /// `MAX_UNBONDING_EPOCH`. `0` disables epochs.
+    /// Seconds per unbonding epoch, at most `MAX_UNBONDING_EPOCH`; `0` = off.
     pub fn set_unbonding_epoch(env: Env, unbonding_epoch: u64) -> Result<(), Error> {
         let mut config = storage::load_config(&env);
         config.admin.require_auth();
@@ -808,8 +833,8 @@ impl SoroCron {
         available_at
     }
 
-    /// Installs the pending upgrade once its delay has passed, keeping the
-    /// registry's storage and address.
+    /// Installs the pending upgrade once its delay has passed.
+    // The registry keeps its storage and address.
     // Admin only.
     pub fn apply_upgrade(env: Env) -> Result<(), Error> {
         let config = storage::load_config(&env);
@@ -892,8 +917,7 @@ impl SoroCron {
         storage::get_job(&env, job_id)
     }
 
-    /// Just a job's run state (next run, balance, runs, failures, active):
-    /// one small entry, so it is the cheap read for resolvers and keepers.
+    /// A job's run state only: the cheap read for resolvers and keepers.
     pub fn get_job_state(env: Env, job_id: u64) -> Option<JobState> {
         storage::get_state(&env, job_id)
     }
@@ -902,8 +926,7 @@ impl SoroCron {
         storage::get_keeper(&env, &keeper)
     }
 
-    /// Reputation summary for a keeper: executions, average lateness, missed
-    /// windows, and stake lost to slashing before v5 removed it.
+    /// A keeper's executions, lateness and missed windows.
     pub fn keeper_stats(env: Env, keeper: Address) -> Option<KeeperStats> {
         let config = storage::load_config(&env);
         let info = storage::get_keeper(&env, &keeper)?;
@@ -929,14 +952,12 @@ impl SoroCron {
         storage::active_keepers(&env)
     }
 
-    /// A page of the assigned-window rotation, `start` entries in, at most
-    /// `limit` returned. `limit` is capped at `MAX_GET_JOBS_LIMIT`.
+    /// A page of the rotation; `limit` is capped at `MAX_GET_JOBS_LIMIT`.
     pub fn active_keepers_page(env: Env, start: u32, limit: u32) -> Vec<Address> {
         storage::active_keepers_page(&env, start, limit.min(MAX_GET_JOBS_LIMIT))
     }
 
-    /// The keeper reserved for this job's next run, while assigned windows
-    /// are on and that keeper is eligible. `None` means any keeper may run it.
+    /// The keeper assigned to the next run; `None` lets any keeper run it.
     pub fn assigned_keeper(env: Env, job_id: u64) -> Option<Address> {
         let config = storage::load_config(&env);
         let (spec, state) = storage::get_job_parts(&env, job_id)?;
@@ -957,9 +978,9 @@ impl SoroCron {
         storage::get_pending_upgrade(&env)
     }
 
-    /// Seconds a proposed upgrade waits before `apply_upgrade` accepts it:
-    /// the delay set with `set_upgrade_delay`, and never less than
-    /// `unbonding_period + unbonding_epoch`.
+    /// Seconds a proposed upgrade waits before `apply_upgrade`.
+    // The delay set with `set_upgrade_delay`, and never less than
+    // `unbonding_period + unbonding_epoch`.
     pub fn upgrade_delay(env: Env) -> u64 {
         upgrade_delay_for(&env, &storage::load_config(&env))
     }
@@ -983,16 +1004,14 @@ impl SoroCron {
         jobs
     }
 
-    /// Ids of jobs currently owned by `owner`, in the order they were created
-    /// or handed to `owner`.
+    /// Ids of the jobs `owner` owns, in creation or handover order.
     // Cancelled jobs are removed from this list.
     pub fn jobs_by_owner(env: Env, owner: Address) -> Vec<u64> {
         storage::owner_jobs(&env, &owner)
     }
 
-    /// A page of the ids currently owned by `owner`, in creation or handover order.
-    /// `start` is the index in that owner's list, and `limit` is capped at
-    /// `MAX_GET_JOBS_LIMIT`.
+    /// A page of `jobs_by_owner`; `limit` is capped at `MAX_GET_JOBS_LIMIT`.
+    // `start` is the index in that owner's list.
     pub fn jobs_by_owner_page(env: Env, owner: Address, start: u32, limit: u32) -> Vec<u64> {
         let ids = storage::owner_jobs(&env, &owner);
         let start = start.min(ids.len());
@@ -1014,8 +1033,8 @@ impl SoroCron {
         storage::next_job_id(&env)
     }
 
-    /// Whether some eligible keeper could execute this job now (ignoring
-    /// which keeper: allowlists and assigned windows aren't checked).
+    /// Whether some keeper could execute this job now.
+    // Which keeper is ignored: allowlists and assigned windows aren't checked.
     pub fn is_due(env: Env, job_id: u64) -> bool {
         let config = storage::load_config(&env);
         if config.paused || config.executor.is_none() {
@@ -1267,6 +1286,46 @@ fn authorize_keeper(
     Ok((executor, info))
 }
 
+/// Tops a job up from its owner's allowance when a run left it short. Only
+/// for a job that can run again, and a failed pull never fails the run.
+fn auto_fund(env: &Env, config: &Config, job_id: u64, spec: &JobSpec, state: &mut JobState) {
+    if !state.active || (spec.max_runs != 0 && state.runs >= spec.max_runs) {
+        return;
+    }
+    let Some(AutoFunding { amount, below_runs }) = storage::get_auto_funding(env, job_id) else {
+        return;
+    };
+    if state.balance >= spec.fee_per_run.saturating_mul(i128::from(below_runs)) {
+        return;
+    }
+    let me = env.current_contract_address();
+    let pulled = token::Client::new(env, &config.fee_token).try_transfer_from(
+        &me,
+        &spec.owner,
+        &me,
+        &amount,
+    );
+    let owner = spec.owner.clone();
+    if matches!(pulled, Ok(Ok(()))) {
+        state.balance += amount;
+        events::JobAutoFunded {
+            job_id,
+            owner,
+            amount,
+            balance: state.balance,
+        }
+        .publish(env);
+    } else {
+        events::JobAutoFundFailed {
+            job_id,
+            owner,
+            amount,
+            balance: state.balance,
+        }
+        .publish(env);
+    }
+}
+
 /// Runs one job if this keeper may run it now, records the outcome and adds
 /// the earnings to `payout`. Nothing is written when it returns an error.
 fn run_job(
@@ -1322,7 +1381,13 @@ fn run_job(
     state.runs = state.runs.saturating_add(1);
     state.leader_runs = leader_runs;
     state.balance -= fee;
-    state.next_run = next_run_after(state.next_run, spec.interval, now);
+    state.next_run = match &spec.schedule {
+        Schedule::Monthly(day, hour, minute) => {
+            schedule::next_monthly_run_after(*day, *hour, *minute, state.next_run, now)
+        }
+        _ => next_run_after(state.next_run, spec.interval, now),
+    };
+
     if success {
         state.failures = 0;
     } else {
@@ -1336,6 +1401,7 @@ fn run_job(
             .publish(env);
         }
     }
+    auto_fund(env, config, job_id, &spec, &mut state);
     storage::set_state(env, job_id, &state);
 
     if state.balance < spec.fee_per_run {

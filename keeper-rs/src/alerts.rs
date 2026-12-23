@@ -76,12 +76,14 @@ pub enum WebhookFormat {
     Generic,
 }
 
-/// `ALERT_FORMAT`: `discord`, `slack`, or anything else for `generic`.
-pub fn parse_format(raw: Option<&str>) -> WebhookFormat {
-    match raw.map(str::trim) {
-        Some(v) if v.eq_ignore_ascii_case("discord") => WebhookFormat::Discord,
-        Some(v) if v.eq_ignore_ascii_case("slack") => WebhookFormat::Slack,
-        _ => WebhookFormat::Generic,
+/// `ALERT_FORMAT`: `discord`, `slack` or `generic`, which is also the default
+/// when it is unset or empty. `None` for anything else.
+pub fn parse_format(raw: Option<&str>) -> Option<WebhookFormat> {
+    match raw.unwrap_or("").trim().to_ascii_lowercase().as_str() {
+        "discord" => Some(WebhookFormat::Discord),
+        "slack" => Some(WebhookFormat::Slack),
+        "generic" | "" => Some(WebhookFormat::Generic),
+        _ => None,
     }
 }
 
@@ -305,11 +307,14 @@ mod tests {
 
     #[test]
     fn reads_the_format() {
-        assert_eq!(parse_format(Some("discord")), WebhookFormat::Discord);
-        assert_eq!(parse_format(Some(" Slack ")), WebhookFormat::Slack);
-        assert_eq!(parse_format(Some("generic")), WebhookFormat::Generic);
-        assert_eq!(parse_format(Some("teams")), WebhookFormat::Generic);
-        assert_eq!(parse_format(None), WebhookFormat::Generic);
+        assert_eq!(parse_format(Some("discord")), Some(WebhookFormat::Discord));
+        assert_eq!(parse_format(Some(" Slack ")), Some(WebhookFormat::Slack));
+        assert_eq!(parse_format(Some("generic")), Some(WebhookFormat::Generic));
+        for default in [None, Some(""), Some("  ")] {
+            assert_eq!(parse_format(default), Some(WebhookFormat::Generic));
+        }
+        assert_eq!(parse_format(Some("teams")), None);
+        assert_eq!(parse_format(Some("dicord")), None);
     }
 
     /// A webhook on localhost that records each body and answers `status`.

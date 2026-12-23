@@ -34,7 +34,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "coverage": "vitest run --coverage --coverage.reporter=text --coverage.reporter=json-summary"
   },
   "peerDependencies": {
     "@sorocron/sdk": "^0.3.0",

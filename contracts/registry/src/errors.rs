@@ -28,8 +28,9 @@ pub enum Error {
     JobExpired = 20,
     IntervalTooShort = 21,
     TooManyArgs = 22,
-    /// Not returned since v4: failed target calls are recorded on the job
-    /// (`failures`, `JobExecuted.success`) instead of reverting.
+    /// Not returned since v4.
+    // Failed target calls are recorded on the job (`failures`,
+    // `JobExecuted.success`) instead of reverting.
     TargetFailed = 23,
     /// A batch was empty or longer than `MAX_BATCH`.
     InvalidBatchSize = 24,
@@ -41,16 +42,16 @@ pub enum Error {
     NotAssignedKeeper = 27,
     /// The admin halted every job calling this target.
     TargetHalted = 28,
-    /// Calendar hour, minute or weekday out of range, or set together with an interval.
+    /// Calendar time out of range, or set together with an interval.
     InvalidCalendar = 29,
-    /// A protocol fee above its maximum or without a treasury, a fee ceiling
-    /// below the base fee, an assigned window longer than a day, or an
-    /// unbonding epoch longer than 30 days.
+    /// A setting is outside its allowed range.
+    // A protocol fee above its maximum or without a treasury, a fee ceiling
+    // below the base fee, an assigned window longer than a day, an unbonding
+    // epoch longer than 30 days, or a half-set auto-funding policy.
     InvalidSetting = 30,
     /// Keeper allowlist longer than `MAX_JOB_KEEPERS`.
     TooManyKeepers = 31,
-    /// The job follows another job (`after`) that hasn't run again yet, or
-    /// no longer exists.
+    /// The job named in `after` hasn't run again yet, or is gone.
     AwaitingDependency = 32,
     /// `apply_upgrade` or `cancel_upgrade` without a proposed upgrade.
     NoPendingUpgrade = 33,

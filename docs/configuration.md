@@ -24,14 +24,16 @@ The TypeScript keeper, the CLI and the deploy and demo scripts read environment 
 | Variable | Default | Rust keeper | Notes |
 |---|---|---|---|
 | `POLL_INTERVAL_MS` | `10000` | yes | Time between ticks, in milliseconds. The Rust keeper refuses to start on a value that isn't a whole number or is below `1000` |
-| `BATCH_SIZE` | `10` | yes | Jobs per `execute_batch` (1 to 20) |
+| `BATCH_SIZE` | `10` | yes | Jobs per `execute_batch`, 1 to 20; the keeper refuses to start with anything else |
 | `MIN_PROFIT_STROOPS` | `0` | yes | Skip batches whose XLM fees do not beat the network cost by this much |
 | `MAX_COST_PER_JOB_STROOPS` | `10000000` | yes | When fees are paid in another token, the most network cost per job a batch may have. `0` sends any batch |
-| `FEE_PERCENTILE` | `p70` | yes | Inclusion fee bid from recent Soroban fees, raised after failed sends |
+| `FEE_PERCENTILE` | `p70` | yes | Inclusion fee bid from recent Soroban fees, raised after failed sends: `p10`, `p20`, ... `p90`, `p95` or `p99`; anything else is an error |
 | `MAX_INCLUSION_FEE` | `100000` | yes | Ceiling for that bid, in stroops |
 | `INCLUSION_FEE` | off | Rust only | A fixed inclusion fee bid in stroops instead of `FEE_PERCENTILE`; at most `MAX_INCLUSION_FEE` |
 | `RESYNC_EVERY_TICKS` | `360` | no | Reload every job from scratch, as a safety net for the event index |
 | `MAX_RESTORE_FEE_STROOPS` | off | yes | Restore a target's archived state when it costs at most this |
+| `MAX_RENT_SUBSIDY_STROOPS` | `20000000` | no | Largest loss accepted, once per interval, for the registry's periodic TTL rent (2 XLM); `0` never accepts a loss |
+| `RENT_SUBSIDY_INTERVAL_SECONDS` | `86400` | no | Minimum time between TTL rent subsidies |
 | `TOPUP_STAKE_TO_XLM` | off | yes | Stake up to this whenever the keeper holds less |
 
 ## Monitoring and alerts
@@ -42,7 +44,7 @@ The TypeScript keeper, the CLI and the deploy and demo scripts read environment 
 | `LOG_FORMAT` | `text` | yes | `json` for one JSON object per line |
 | `MIN_BALANCE_XLM` | `5` | yes | Warn when the keeper's or a channel's balance drops below this |
 | `ALERT_WEBHOOK_URL` | | yes | Post alerts to a webhook |
-| `ALERT_FORMAT` | `generic` | yes | `discord`, `slack` or `generic` |
+| `ALERT_FORMAT` | `generic` | yes | `discord`, `slack` or `generic`; anything else is an error |
 | `ALERT_COOLDOWN_MS` | `3600000` | yes | Each alert repeats at most once per cooldown |
 | `MONITOR_OWNER` | | no | Whose jobs `sorocron jobs monitor` watches from docker-compose |
 

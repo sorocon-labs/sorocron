@@ -16,6 +16,7 @@ function countingClient() {
   const client = {
     config: vi.fn(async () => (count("config"), { min_stake: 0n })),
     version: vi.fn(async () => (count("version"), 6)),
+    limits: vi.fn(async () => (count("limits"), { max_batch: 5, max_job_keepers: 3 })),
     // `allJobs` is the SDK's paged `get_jobs` reader.
     allJobs: vi.fn(async () => (count("get_jobs"), ALL)),
     jobsByOwner: vi.fn(async (owner: string) => (count("jobs_by_owner"), ALL.filter((j) => j.owner === owner).map((j) => j.id))),
@@ -36,7 +37,7 @@ vi.mock("@sorocron/sdk", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@sorocron/sdk")>();
   return { ...actual, SoroCron: { connect: async () => mock.client } };
 });
-vi.mock("@stellar/freighter-api", () => ({ signTransaction: vi.fn() }));
+vi.mock("./wallet-kit", () => ({ checkWalletNetwork: vi.fn(), signTx: vi.fn() }));
 vi.mock("./network", async () => {
   const { TESTNET } = await import("@sorocron/sdk");
   return { useNetwork: () => ({ network: TESTNET }), networkKey: () => "testnet" };
@@ -52,6 +53,11 @@ function MyJobsProbe() {
       mine={ids(myJobs)} incoming={ids(incomingJobs)} handovers={[...handovers].map(([id, to]) => `${id}>${to.slice(0, 4)}`).join(",")}
     </p>
   );
+}
+
+function LimitsProbe() {
+  const { limits, loading, error } = useRegistry();
+  return <p data-testid="limits">{loading ? "loading" : (error ?? (limits ? `${limits.max_batch},${limits.max_job_keepers}` : "none"))}</p>;
 }
 
 function AllJobsProbe() {
@@ -194,5 +200,35 @@ describe("registry polling (#335)", () => {
     );
     await flush();
     expect(screen.getByTestId("job").textContent).toBe("missing");
+  });
+});
+
+describe("registry limits() (#386)", () => {
+  const provider = (account?: string) => (
+    <RegistryProvider account={account}>
+      <LimitsProbe />
+    </RegistryProvider>
+  );
+
+  it("reads the caps once per registry, not on every poll or account change", async () => {
+    const { rerender } = render(provider(OWNER));
+    await flush();
+    expect(screen.getByTestId("limits").textContent).toBe("5,3");
+    await poll();
+    await poll();
+    rerender(provider(OTHER));
+    await flush();
+    expect(client.config.mock.calls.length).toBeGreaterThanOrEqual(3);
+    expect(calls.limits).toBe(1);
+    expect(screen.getByTestId("limits").textContent).toBe("5,3");
+  });
+
+  it("loads without caps when the registry has no limits(), and retries a failed read", async () => {
+    client.limits.mockRejectedValueOnce(new Error('Registry has no "limits" function (older version?)'));
+    render(provider(OWNER));
+    await flush();
+    expect(screen.getByTestId("limits").textContent).toBe("none");
+    await poll();
+    expect(screen.getByTestId("limits").textContent).toBe("5,3");
   });
 });

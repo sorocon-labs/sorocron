@@ -232,6 +232,38 @@ describe("New job form", () => {
     expect(createJob.mock.calls[0][0].keepers).toBeUndefined();
   });
 
+  it.each([3, 12])("allows as many keepers as the registry's limits() says: %i (#386)", (max) => {
+    state.registry = { ...state.registry, limits: { max_batch: 20, max_job_keepers: max } };
+    render(<NewJob />);
+    type("Contract", TARGET);
+    type("Function", "increment");
+    next();
+    fireEvent.click(screen.getByRole("button", { name: "Only let certain keepers run it" }));
+    const add = screen.getByRole("button", { name: "Add keeper" }) as HTMLButtonElement;
+    for (let i = 0; i < max; i++) {
+      expect(add.disabled).toBe(false);
+      fireEvent.click(add);
+    }
+    expect(add.disabled).toBe(true);
+    expect(screen.getByText(new RegExp(`up to ${max}\\.`))).toBeTruthy();
+    next();
+    expect(screen.queryByText(/A job can name at most/)).toBeNull();
+  });
+
+  it("rejects a keeper list over the cap of a registry switched to (#386)", () => {
+    const { rerender } = render(<NewJob />);
+    type("Contract", TARGET);
+    type("Function", "increment");
+    next();
+    fireEvent.click(screen.getByRole("button", { name: "Only let certain keepers run it" }));
+    for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole("button", { name: "Add keeper" }));
+    state.registry = { ...state.registry, limits: { max_batch: 20, max_job_keepers: 2 } };
+    rerender(<NewJob />);
+    next();
+    onStep(2);
+    expect(screen.getByText("A job can name at most 2 keepers.")).toBeTruthy();
+  });
+
   it("asks for a wallet instead of scheduling without one", () => {
     state.wallet = { account: undefined, promptConnect: vi.fn() };
     render(<NewJob />);

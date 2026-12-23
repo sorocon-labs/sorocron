@@ -16,6 +16,8 @@ export const EVENT_SPECS: Record<string, { topics: [string, FieldKind][]; data: 
   admin_proposed: { topics: [], data: [["current", "address"], ["proposed", "address"]] },
   executor_set: { topics: [], data: [["executor", "address"]] },
   job_active_set: { topics: [["job_id", "u64"]], data: [["active", "bool"]] },
+  job_auto_fund_failed: { topics: [["job_id", "u64"]], data: [["owner", "address"], ["amount", "i128"], ["balance", "i128"]] },
+  job_auto_funded: { topics: [["job_id", "u64"]], data: [["owner", "address"], ["amount", "i128"], ["balance", "i128"]] },
   job_cancelled: { topics: [["job_id", "u64"]], data: [["refund", "i128"]] },
   job_created: { topics: [["job_id", "u64"]], data: [["owner", "address"], ["target", "address"], ["interval", "u64"], ["fee_per_run", "i128"], ["deposit", "i128"]] },
   job_deactivated: { topics: [["job_id", "u64"]], data: [["failures", "u32"]] },
@@ -77,6 +79,20 @@ export interface JobActiveSetEvent extends EventMeta {
   type: "job_active_set";
   jobId: bigint;
   active: boolean;
+}
+export interface JobAutoFundFailedEvent extends EventMeta {
+  type: "job_auto_fund_failed";
+  jobId: bigint;
+  owner: string;
+  amount: bigint;
+  balance: bigint;
+}
+export interface JobAutoFundedEvent extends EventMeta {
+  type: "job_auto_funded";
+  jobId: bigint;
+  owner: string;
+  amount: bigint;
+  balance: bigint;
 }
 export interface JobCancelledEvent extends EventMeta {
   type: "job_cancelled";
@@ -234,6 +250,8 @@ export type TypedRegistryEvent =
   | AdminProposedEvent
   | ExecutorSetEvent
   | JobActiveSetEvent
+  | JobAutoFundFailedEvent
+  | JobAutoFundedEvent
   | JobCancelledEvent
   | JobCreatedEvent
   | JobDeactivatedEvent

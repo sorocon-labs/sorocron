@@ -13,6 +13,7 @@
 # Tutorials
 
 - [Dollar-cost averaging](tutorials/dca.md)
+- [Recurring subscriptions](tutorials/subscriptions.md)
 - [A DEX limit order](tutorials/limit-order.md)
 - [Protect a contract from archival](tutorials/ttl-guardian.md)
 - [Liquidation keeper](tutorials/liquidation.md)
@@ -50,6 +51,7 @@
 
 - [TypeScript SDK](reference/sdk.md)
 - [React hooks](reference/react.md)
+- [Generated SDK and React API reference](reference/api/README.md)
 
 # Modules
 

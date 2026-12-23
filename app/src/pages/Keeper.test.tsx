@@ -29,7 +29,7 @@ vi.mock("@sorocron/react", () => ({
 const MIN_STAKE = 1_000_000_000n; // 100 XLM
 const sent = () => Promise.resolve({ hash: "h", result: undefined });
 
-let cron: Record<"stake" | "beginUnbonding" | "withdrawStake" | "execute", ReturnType<typeof vi.fn>>;
+let cron: Record<string, ReturnType<typeof vi.fn>>;
 
 function keeperWith(overrides: Partial<KeeperRecord> = {}): KeeperRecord {
   return { stake: MIN_STAKE, unbonding_at: undefined, executions: 3, total_lateness: 30n, missed: 0, slashed: 0n, ...overrides };
@@ -39,7 +39,15 @@ function setup(input: { account?: string; keeper?: KeeperRecord | null }) {
   // `account: undefined` means no wallet; leaving it out means OWNER.
   const account = "account" in input ? input.account : OWNER;
   const { keeper } = input;
-  cron = { stake: vi.fn(sent), beginUnbonding: vi.fn(sent), withdrawStake: vi.fn(sent), execute: vi.fn(sent) };
+  cron = {
+    stake: vi.fn(sent),
+    beginUnbonding: vi.fn(sent),
+    withdrawStake: vi.fn(sent),
+    withdrawStakes: vi.fn(async () => ({ hash: "settle", result: [500_000_000n] })),
+    execute: vi.fn(sent),
+    events: vi.fn(async () => ({ events: [] })),
+    getKeeper: vi.fn(async () => keeper),
+  };
   state.account = account;
   state.promptConnect = vi.fn();
   state.registry = {
@@ -207,5 +215,31 @@ describe("Keeper page dialogs (#337)", () => {
       fireEvent.click(within(dialog()).getByRole("button", { name: "Execute" }));
     });
     expect(cron.execute).toHaveBeenCalledWith(1n);
+  });
+});
+
+describe("finished unbonding settlement (#338)", () => {
+  it("finds finished unbondings and settles them in a batch", async () => {
+    setup({ keeper: keeperWith({ unbonding_at: NOW }) });
+    cron.events.mockResolvedValue({
+      events: [{
+        name: "keeper_unbonding",
+        topics: [OWNER],
+        data: { withdrawable_at: NOW },
+        ledger: 1,
+        closedAt: "",
+        txHash: "",
+        id: "1",
+      }],
+    });
+    render(<Keeper />);
+    await act(async () => {});
+    expect(screen.getByText("1 keeper has finished unbonding and can be paid out.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Settle 1 keeper" }));
+    await act(async () => {
+      fireEvent.click(within(dialog()).getByRole("button", { name: "Settle keepers" }));
+    });
+    expect(cron.withdrawStakes).toHaveBeenCalledWith([OWNER]);
+    expect(screen.getByText(/Released 50 XLM/)).toBeTruthy();
   });
 });

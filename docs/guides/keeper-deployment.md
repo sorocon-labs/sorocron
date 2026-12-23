@@ -89,7 +89,7 @@ sudo systemctl enable --now sorocron-keeper
 journalctl -u sorocron-keeper -f
 ```
 
-The unit restarts the keeper after a crash or a non-zero exit (`Restart=on-failure`), but not after a clean `systemctl stop`. It stops retrying after 5 failures in 10 minutes, which usually means bad configuration or an unfunded account; check `journalctl`. CI runs `systemd-analyze verify` on every unit in `deploy/systemd/` (`scripts/verify-systemd-units.sh`).
+The unit restarts the keeper after a crash or a non-zero exit (`Restart=on-failure`), but not after a clean `systemctl stop`. It stops retrying after 5 failures in 10 minutes, which usually means bad configuration or an unfunded account; check `journalctl`. The unit and `sorocron-job-monitor.service` carry the same sandbox as the Rust unit. Node needs three exceptions: `AF_UNIX` and `AF_NETLINK` in `RestrictAddressFamilies` for name lookups, `pkey_alloc` outside `@system-service`, and `MemoryDenyWriteExecute=false` because V8's JIT writes and then runs code. CI runs `systemd-analyze verify` on every unit in `deploy/systemd/` (`scripts/verify-systemd-units.sh`).
 
 For the Rust keeper, use [`deploy/systemd/sorocron-keeper-rs.service`](../../deploy/systemd/sorocron-keeper-rs.service) with the same `keeper.env`. Its header has the build and install steps. Enable only one of the two units per key.
 
@@ -106,7 +106,8 @@ kubectl create secret generic sorocron-keeper \
 
 helm install keeper deploy/helm/sorocron-keeper \
   --set network=mainnet --set rpcUrl=https://your-rpc \
-  --set metrics.serviceMonitor=true
+  --set metrics.serviceMonitor.enabled=true \
+  --set networkPolicy.enabled=true
 ```
 
 Every setting in `keeper-bot/.env.example` has a value in the chart's
@@ -114,11 +115,27 @@ Every setting in `keeper-bot/.env.example` has a value in the chart's
 left unset (`~`) keep the keeper's own default. For RPC failover, pass the
 endpoints most preferred first: `--set 'rpcUrls={https://rpc-a,https://rpc-b}'`.
 
+`metrics.serviceMonitor.enabled=true` needs the Prometheus Operator. It scrapes
+every `metrics.serviceMonitor.interval` (30s). If your Prometheus only picks up
+ServiceMonitors with a certain label, add it under
+`metrics.serviceMonitor.labels`, for example `release: prometheus`.
+
 Both run one replica (see "One process per key"), drop all Linux
 capabilities, mount the root filesystem read-only, and use `/healthz` as
-liveness and readiness probes. Images are published to
-`ghcr.io/sorocon-labs/sorocron-keeper` by the release workflow; you can also
-build your own with `docker build -f keeper-bot/Dockerfile .`.
+liveness and readiness probes. The release workflow publishes both
+`ghcr.io/sorocon-labs/sorocron-keeper` (TypeScript) and
+`ghcr.io/sorocon-labs/sorocron-keeper-rs` (Rust) with the same semver and
+`latest` tags. Choose one explicitly in Helm:
+
+```bash
+helm install keeper deploy/helm/sorocron-keeper \
+  --set image.repository=ghcr.io/sorocon-labs/sorocron-keeper-rs \
+  --set image.tag=latest
+```
+
+You can build either image locally with
+`docker build -f keeper-bot/Dockerfile .` or
+`docker build -f keeper-rs/Dockerfile .`.
 
 [`deploy/kubernetes/keeper.yaml`](../../deploy/kubernetes/keeper.yaml) sets the same variables with the same defaults as the chart. CI fails if they drift apart (`scripts/check-k8s-parity.sh`). Each variable is described in [configuration](../configuration.md).
 
@@ -130,6 +147,48 @@ build your own with `docker build -f keeper-bot/Dockerfile .`.
 docker build -f keeper-rs/Dockerfile -t sorocron-keeper-rs .
 docker run --env-file keeper-bot/.env -p 9464:9464 sorocron-keeper-rs
 ```
+
+### Kubernetes network policy
+
+The Helm chart leaves `networkPolicy.enabled` off by default for clusters
+whose CNI does not enforce NetworkPolicy. Enable it to restrict the keeper to
+DNS, HTTPS RPC/webhooks, and metrics scrapes:
+
+```bash
+helm upgrade --install keeper deploy/helm/sorocron-keeper \
+  --set networkPolicy.enabled=true \
+  --set 'networkPolicy.ingress.namespaceSelector.kubernetes\.io/metadata\.name=monitoring'
+```
+
+For a self-hosted RPC on a non-standard port, add its CIDR and port together;
+the chart keeps the standard HTTPS rule and adds the explicit exception:
+
+```yaml
+networkPolicy:
+  enabled: true
+  egress:
+    cidrs: ["10.20.0.0/16"]
+    extraPorts: [{ port: 8000, protocol: TCP }]
+```
+
+The plain manifest includes the same default policy. Edit its `from` selector
+and add an `ipBlock`/port rule when applying it to a cluster with a private
+RPC. If the CNI does not support NetworkPolicy, use the Helm default (`false`)
+and enforce the equivalent egress rules at the cluster firewall.
+
+The chart can also install the monitoring resources directly:
+
+```bash
+helm upgrade --install keeper deploy/helm/sorocron-keeper \
+  --set metrics.prometheusRule.enabled=true \
+  --set metrics.prometheusRule.labels.release=kube-prometheus-stack \
+  --set grafanaDashboard.enabled=true \
+  --set grafanaDashboard.namespace=monitoring
+```
+
+The Prometheus rules and Grafana dashboard are copied from `deploy/` into the
+chart and checked for drift by `scripts/check-monitoring.mjs`, so Helm and
+standalone Prometheus/Grafana installs use the same definitions.
 
 It has no shell, so there is no Docker `HEALTHCHECK`; the Kubernetes and Helm probes check `/healthz` over HTTP instead. The `runAsUser: 1000` in `keeper.yaml` also works with it, because the binary needs no home directory or writable paths.
 

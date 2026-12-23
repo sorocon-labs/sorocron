@@ -3,111 +3,165 @@
   "rows": [
     {
       "call": "stake",
-      "instructions": 1278347,
-      "mem": 1365368,
+      "instructions": 1296516,
+      "mem": 1365709,
       "read_entries": 11,
       "write_entries": 7,
       "write_bytes": 1800,
-      "fee": 5830982
+      "fee": 5830995
     },
     {
       "call": "create_job",
-      "instructions": 1251293,
-      "mem": 1367821,
+      "instructions": 1267503,
+      "mem": 1368162,
       "read_entries": 10,
       "write_entries": 7,
       "write_bytes": 2344,
-      "fee": 7149704
+      "fee": 7149716
     },
     {
       "call": "fund_job",
-      "instructions": 1027546,
-      "mem": 1334179,
+      "instructions": 1036811,
+      "mem": 1334520,
       "read_entries": 8,
       "write_entries": 4,
       "write_bytes": 788,
-      "fee": 2214082
+      "fee": 2214088
     },
     {
       "call": "is_due (simulation)",
-      "instructions": 851831,
-      "mem": 1299086,
+      "instructions": 863433,
+      "mem": 1299427,
       "read_entries": 5,
       "write_entries": 0,
       "write_bytes": 0,
-      "fee": 597
+      "fee": 605
     },
     {
       "call": "execute (first run)",
-      "instructions": 1961964,
-      "mem": 3588796,
-      "read_entries": 16,
+      "instructions": 2025351,
+      "mem": 3589137,
+      "read_entries": 17,
       "write_entries": 7,
       "write_bytes": 1436,
-      "fee": 326728393
+      "fee": 326728437
     },
     {
       "call": "execute (steady state)",
-      "instructions": 1974161,
-      "mem": 3579107,
-      "read_entries": 16,
+      "instructions": 2039614,
+      "mem": 3579856,
+      "read_entries": 17,
       "write_entries": 7,
       "write_bytes": 1436,
-      "fee": 2228327
+      "fee": 2228373
     },
     {
       "call": "execute (after 100 runs)",
-      "instructions": 2094258,
-      "mem": 3620723,
-      "read_entries": 16,
+      "instructions": 2149890,
+      "mem": 3621472,
+      "read_entries": 17,
       "write_entries": 7,
       "write_bytes": 1436,
-      "fee": 2228411
+      "fee": 2228450
     },
     {
       "call": "create_job (1 KB of args)",
-      "instructions": 1477462,
-      "mem": 1471625,
+      "instructions": 1497009,
+      "mem": 1472918,
       "read_entries": 10,
       "write_entries": 7,
       "write_bytes": 3412,
-      "fee": 11676901
+      "fee": 11676914
     },
     {
       "call": "execute (1 KB of args)",
-      "instructions": 2080499,
-      "mem": 3612345,
-      "read_entries": 16,
+      "instructions": 2157555,
+      "mem": 3613026,
+      "read_entries": 17,
       "write_entries": 6,
       "write_bytes": 1304,
-      "fee": 2224226
+      "fee": 2224280
+    },
+    {
+      "call": "update_job",
+      "instructions": 1138967,
+      "mem": 1359412,
+      "read_entries": 6,
+      "write_entries": 3,
+      "write_bytes": 892,
+      "fee": 2209014
+    },
+    {
+      "call": "withdraw_job_balance",
+      "instructions": 1213071,
+      "mem": 1392356,
+      "read_entries": 9,
+      "write_entries": 4,
+      "write_bytes": 788,
+      "fee": 2213978
+    },
+    {
+      "call": "propose_job_owner + accept_job_owner",
+      "instructions": 1353460,
+      "mem": 1423679,
+      "read_entries": 9,
+      "write_entries": 6,
+      "write_bytes": 952,
+      "fee": 2983966
+    },
+    {
+      "call": "execute (resolver)",
+      "instructions": 2527566,
+      "mem": 3733428,
+      "read_entries": 19,
+      "write_entries": 7,
+      "write_bytes": 1436,
+      "fee": 2228715
     },
     {
       "call": "execute_batch (5 jobs)",
-      "instructions": 5644145,
-      "mem": 4516571,
-      "read_entries": 24,
+      "instructions": 6135598,
+      "mem": 4614836,
+      "read_entries": 29,
       "write_entries": 11,
       "write_bytes": 2508,
-      "fee": 2255720
+      "fee": 2256064
+    },
+    {
+      "call": "create_jobs (20 jobs)",
+      "instructions": 14477136,
+      "mem": 3848478,
+      "read_entries": 48,
+      "write_entries": 45,
+      "write_bytes": 18260,
+      "fee": 85738586
+    },
+    {
+      "call": "execute_batch (20 jobs)",
+      "instructions": 22038642,
+      "mem": 8685757,
+      "read_entries": 74,
+      "write_entries": 26,
+      "write_bytes": 6528,
+      "fee": 2360288
     },
     {
       "call": "cancel_job",
-      "instructions": 1397990,
-      "mem": 1432437,
-      "read_entries": 11,
-      "write_entries": 7,
-      "write_bytes": 732,
-      "fee": 2226072
+      "instructions": 1663233,
+      "mem": 1518943,
+      "read_entries": 12,
+      "write_entries": 8,
+      "write_bytes": 996,
+      "fee": 2230547
     },
     {
       "call": "due_jobs (50 jobs, simulation)",
-      "instructions": 11799903,
-      "mem": 1719128,
+      "instructions": 12306668,
+      "mem": 1725793,
       "read_entries": 103,
       "write_entries": 0,
       "write_bytes": 0,
-      "fee": 8260
+      "fee": 8615
     }
   ]
 }

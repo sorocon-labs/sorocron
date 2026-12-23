@@ -44,10 +44,16 @@ or events:
 
 ```sh
 stellar contract build && scripts/contract-snapshots.sh
-python scripts/gen-events.py    # only if events.rs changed
+just events    # python3 scripts/gen-events.py; only if events.rs changed
 ```
 
-Commit the result so reviewers see the interface diff.
+The snapshot script needs the Stellar CLI version CI installs or newer (the
+`stellar/stellar-cli@v...` pin in `.github/workflows/ci.yml`). With an older or
+missing CLI it stops and prints the `cargo install` command for that version.
+
+Commit the result so reviewers see the interface diff. CI regenerates
+`packages/sdk/src/registryEvents.ts` too and fails if it differs from the
+committed file, so never edit it by hand.
 
 The other shared files:
 
@@ -103,12 +109,28 @@ just lint            # cargo fmt --all --check && cargo clippy --all-targets -- 
 just test-ts         # npm test: SDK, React hooks, keeper, app
 just typecheck       # npm run typecheck
 just snapshots       # rebuild and rewrite contract interface snapshots
+just events          # regenerate the SDK's registry event decoders
 just check           # everything CI runs on a PR, except the end-to-end job
 ```
 
 The recipes call `cargo`, `npm`, `node`, `bash` and `mdbook` directly, so
 they work the same on Linux, macOS and Git Bash on Windows. Run `just check`
 before opening a pull request.
+
+These run the other scripts CI and the release workflow use:
+
+```sh
+just check-deploy          # the three deploy checks below, together
+just check-monitoring      # dashboard and alerts only query exported metrics
+just check-k8s-parity      # keeper.yaml matches the Helm chart (needs helm and yq)
+just verify-systemd-units  # systemd-analyze verify on every unit (needs Docker)
+just e2e-keeper-cli        # keeper stake lifecycle, on the local network below
+just sync-deployment <previous deployment.json>  # update addresses after a redeploy
+```
+
+Run `just check-deploy` when a pull request touches `deploy/`. For
+`just e2e-keeper-cli`, deploy to the local network with
+`UNBONDING_PERIOD_SECONDS=15` first, as CI does.
 
 ### Pre-commit hook (optional)
 
@@ -184,10 +206,12 @@ under `[Unreleased]`.
 
 ## Releasing
 
-Maintainers: move the `[Unreleased]` entries in `CHANGELOG.md` under the new
-version, merge, then tag `vX.Y.Z` on `main`. The release workflow builds the
-release WASM, publishes the keeper image and the npm packages, and redeploys
-testnet.
+Maintainers: merge the `[Unreleased]` entries, then tag `vX.Y.Z` on `main`. The
+release workflow uses that section verbatim as the GitHub release body and
+opens a PR moving it under the tagged version (with a fresh empty
+`[Unreleased]` section). It also builds the release WASM, publishes the keeper
+image and npm packages, and redeploys testnet. Review and merge the changelog
+PR before starting the next release.
 
 ## License
 

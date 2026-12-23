@@ -2,7 +2,7 @@
 
 Label: `module:app`
 
-The web dashboard: browse jobs, schedule and manage your own with [Freighter](https://www.freighter.app), and stake as a keeper.
+The web dashboard: browse jobs, schedule and manage your own with [Varial, formerly Freighter](https://varialwallet.com), xBull, Albedo or Lobstr, and stake as a keeper.
 
 ## Paths
 
@@ -14,7 +14,7 @@ The web dashboard: browse jobs, schedule and manage your own with [Freighter](ht
 | `app/src/components/*.tsx` | `JobTable`, `Modal`, `Select`, `DatePicker`, `UpgradeBanner`, shared UI in `ui.tsx` |
 | `app/src/modals/index.tsx` | `ConnectModal`, `AmountModal` (any one-amount transaction), `TransferModal`, `ConfirmModal` |
 | `app/src/state/network.tsx` | Which network the dashboard reads: testnet or a local network, from `?network=` or the selector |
-| `app/src/state/wallet.tsx` | Freighter connection and signing, and a warning while Freighter is on another network |
+| `app/src/state/wallet.tsx` | Wallet connection through Stellar Wallets Kit (`wallet-kit.ts`), and a warning while the wallet is on another network |
 | `app/src/state/registry.tsx` | `RegistryProvider` and `useRegistry`: the SDK client and registry config for the whole app |
 | `app/src/**/*.test.tsx`, `app/src/test/fixtures.ts` | Vitest and Testing Library tests, including `axe-core` accessibility checks |
 
@@ -27,7 +27,7 @@ npm test -w sorocron-app
 npm run build -w sorocron-app
 ```
 
-Connect Freighter on Testnet to sign. Hash URLs keep the build deployable to any static host, GitHub Pages included.
+Connect a wallet on Testnet to sign. Hash URLs keep the build deployable to any static host, GitHub Pages included.
 
 ## Networks
 

@@ -234,6 +234,8 @@ fn constructor_stores_config() {
 #[test]
 fn limits_matches_registry_constants() {
     let s = setup();
+    // The paged rotation has no active-keeper cap; 0 represents no cap.
+    assert_eq!(s.cron.limits().max_active_keepers, 0);
     assert_eq!(
         s.cron.limits(),
         Limits {
@@ -545,6 +547,104 @@ fn execute_stops_when_balance_runs_out_and_resumes_after_funding() {
 
     s.cron.execute(&s.keeper, &id);
     assert_eq!(s.target.count(), 2);
+}
+
+/// A job funded for one run, set to pull one run's fee when none are left.
+fn auto_funded_job(s: &Setup, allowance: i128, live_until: u32) -> u64 {
+    let id = s.cron.create_job(&s.owner, &params(s), &FEE);
+    s.token
+        .approve(&s.owner, &s.cron.address, &allowance, &live_until);
+    s.cron.set_auto_funding(&id, &FEE, &1);
+    id
+}
+
+#[test]
+fn auto_funding_keeps_a_job_running_until_the_allowance_is_spent() {
+    let s = setup();
+    let id = auto_funded_job(&s, FEE * 2, 1_000_000);
+    let before = s.token.balance(&s.owner);
+
+    for run in 1..=2i128 {
+        s.cron.execute(&s.keeper, &id);
+        assert_eq!(s.cron.get_job(&id).unwrap().balance, FEE);
+        assert_eq!(s.token.balance(&s.owner), before - FEE * run);
+        advance(&s.env, INTERVAL);
+    }
+
+    // The allowance is spent: the run itself still goes through.
+    s.cron.execute(&s.keeper, &id);
+    assert_eq!(s.cron.get_job(&id).unwrap().balance, 0);
+    assert_eq!(s.target.count(), 3);
+    assert_eq!(s.token.balance(&s.cron.address), MIN_STAKE);
+}
+
+#[test]
+fn auto_funding_failures_never_stop_the_run() {
+    // An expired allowance.
+    let s = setup();
+    let now = s.env.ledger().sequence();
+    let id = auto_funded_job(&s, FEE, now + 1);
+    s.env.ledger().set_sequence_number(now + 2);
+    s.cron.execute(&s.keeper, &id);
+    assert_eq!(s.cron.get_job(&id).unwrap().balance, 0);
+    assert_eq!(s.target.count(), 1);
+
+    // An owner with no funds.
+    let s = setup();
+    let id = auto_funded_job(&s, FEE, 1_000_000);
+    s.token
+        .transfer(&s.owner, &s.admin, &s.token.balance(&s.owner));
+    s.cron.execute(&s.keeper, &id);
+    assert_eq!(s.cron.get_job(&id).unwrap().balance, 0);
+    assert_eq!(s.target.count(), 1);
+}
+
+#[test]
+fn auto_funding_stops_with_the_last_run_and_when_cleared() {
+    let s = setup();
+    let mut p = params(&s);
+    p.max_runs = 1;
+    let last = s.cron.create_job(&s.owner, &p, &FEE);
+    let cleared = s.cron.create_job(&s.owner, &params(&s), &FEE);
+    s.token
+        .approve(&s.owner, &s.cron.address, &(FEE * 5), &1_000_000);
+    s.cron.set_auto_funding(&last, &FEE, &1);
+    s.cron.set_auto_funding(&cleared, &FEE, &1);
+    s.cron.set_auto_funding(&cleared, &0, &0);
+    assert_eq!(s.cron.get_auto_funding(&cleared), None);
+
+    s.cron.execute(&s.keeper, &last);
+    s.cron.execute(&s.keeper, &cleared);
+    assert_eq!(s.cron.get_job(&last).unwrap().balance, 0);
+    assert_eq!(s.cron.get_job(&cleared).unwrap().balance, 0);
+}
+
+#[test]
+fn a_handover_clears_auto_funding() {
+    let s = setup();
+    let id = auto_funded_job(&s, FEE, 1_000_000);
+    let heir = Address::generate(&s.env);
+    s.sac.mint(&heir, &1_000);
+    // The new owner's allowance is for their own jobs, not this policy.
+    s.token.approve(&heir, &s.cron.address, &1_000, &1_000_000);
+    s.cron.propose_job_owner(&id, &heir);
+    s.cron.accept_job_owner(&id);
+
+    assert_eq!(s.cron.get_auto_funding(&id), None);
+    s.cron.execute(&s.keeper, &id);
+    assert_eq!(s.token.balance(&heir), 1_000);
+}
+
+#[test]
+fn auto_funding_rejects_half_set_policies() {
+    let s = setup();
+    let id = s.cron.create_job(&s.owner, &params(&s), &FEE);
+    for (amount, runs) in [(0, 1), (-1, 1), (FEE, 0)] {
+        assert_eq!(
+            s.cron.try_set_auto_funding(&id, &amount, &runs),
+            Err(Ok(Error::InvalidSetting))
+        );
+    }
 }
 
 #[test]

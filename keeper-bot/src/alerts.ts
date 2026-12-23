@@ -21,7 +21,8 @@ export type AlertKind =
   // Owner alerts from `sorocron jobs monitor` (see ownerAlerts.ts).
   | "job_low_balance"
   | "job_paused"
-  | "job_ending";
+  | "job_ending"
+  | "job_underpriced";
 
 export interface Alert {
   kind: AlertKind;
@@ -30,7 +31,8 @@ export interface Alert {
   details?: Record<string, unknown>;
 }
 
-export type WebhookFormat = "discord" | "slack" | "generic";
+export const WEBHOOK_FORMATS = ["discord", "slack", "generic"] as const;
+export type WebhookFormat = (typeof WEBHOOK_FORMATS)[number];
 
 export interface AlerterOptions {
   url: string;

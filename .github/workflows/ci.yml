@@ -10,6 +10,19 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  python-client:
+    name: Python client
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install client
+        run: python -m pip install -e 'python[test]'
+      - name: Run Python client tests
+        run: pytest -q python/tests
+
   contracts:
     name: Contracts (fmt, clippy, test, wasm)
     runs-on: ubuntu-latest
@@ -20,6 +33,8 @@ jobs:
           targets: wasm32v1-none
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      - name: Stellar CLI version check (issue #348)
+        run: bash scripts/test-check-stellar-cli.sh
       # soroban-sdk 28+ only builds contract WASM through `stellar contract build`.
       - uses: stellar/stellar-cli@v30.0.1
       - run: cargo fmt --all --check
@@ -70,12 +85,14 @@ jobs:
             fi
           done
       - name: Contract interfaces match their snapshots (issue #54)
+        if: ${{ !cancelled() }}
         # A renamed function, error code or event silently breaks keepers,
         # the SDK and the app. Snapshots live in contracts/interfaces; when a
         # change is intended, rerun scripts/contract-snapshots.sh and commit.
         run: bash scripts/contract-snapshots.sh --check
 
       - name: Resource cost baseline (issue #190)
+        if: ${{ !cancelled() }}
         # Fails if any registry call costs more than 10% more than the
         # checked-in numbers in contracts/bench/baseline.json. Refresh with
         # `cargo run -p sorocron-bench --release -- --write` (see docs/costs.md).
@@ -85,6 +102,8 @@ jobs:
     name: Contract test coverage
     runs-on: ubuntu-latest
     env:
+      # Registry production-source coverage is 98.66%; keep a 1-point margin.
+      REGISTRY_MIN_LINE_COVERAGE: "97.66"
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
     steps:
       - uses: actions/checkout@v7
@@ -126,6 +145,13 @@ jobs:
         with:
           name: coverage-badge
           path: coverage.json
+      - name: Enforce registry line coverage threshold
+        run: |
+          ignore='(^|/)(test[^/]*|proptests|invariants)\.rs$|contracts/(testkit|bench)/'
+          echo "Registry line coverage must be at least ${REGISTRY_MIN_LINE_COVERAGE}%"
+          cargo llvm-cov report --package sorocron-registry \
+            --ignore-filename-regex "$ignore" --summary-only \
+            --fail-under-lines "$REGISTRY_MIN_LINE_COVERAGE"
       # Optional: also send the report to Codecov when a CODECOV_TOKEN
       # secret is set; without one the upload is skipped.
       - uses: codecov/codecov-action@v7
@@ -187,6 +213,11 @@ jobs:
           npm run -s cli -w sorocron-keeper-bot -- registry
           npm run -s cli -w sorocron-keeper-bot -- jobs list
           npm run -s cli -w sorocron-keeper-bot -- keeper status
+      - name: Python client creates, funds, reads and cancels a job
+        run: |
+          python3 -m venv "$RUNNER_TEMP/py"
+          "$RUNNER_TEMP/py/bin/pip" install -q -e 'python[test]'
+          SOROCRON_DEPLOYMENT="$PWD/deployments/local.json" "$RUNNER_TEMP/py/bin/pytest" -q python/tests/test_live.py
       - name: Keeper runs the counter job again once it's due
         run: |
           sleep 35
@@ -198,22 +229,26 @@ jobs:
           }
       - name: Keeper stake lifecycle with the CLI (register, top up, unbond, withdraw)
         run: bash scripts/e2e-keeper-cli.sh
-      - name: Rust keeper ticks on the network and stops on SIGTERM
+      - name: Rust keeper executes a due job and stops on SIGTERM
         run: |
+          # The counter job runs every 30 s. Wait until it is due again after
+          # the TypeScript keeper's --once pass ran it in the step above.
+          sleep 35
           set -a; . keeper-bot/.env; set +a
           cargo build --manifest-path keeper-rs/Cargo.toml
           POLL_INTERVAL_MS=2000 keeper-rs/target/debug/sorocron-keeper > keeper-rs.log 2>&1 &
           pid=$!
+          # Wait up to 60 s for a tick summary that shows at least one executed job.
           for i in $(seq 1 60); do
-            grep -q "\] tick" keeper-rs.log && break
+            grep -qE '\] tick: [1-9][0-9]* due, [1-9][0-9]* executed' keeper-rs.log && break
             sleep 1
           done
           kill -TERM "$pid" || true
           status=0
           wait "$pid" || status=$?
           cat keeper-rs.log
-          grep -q "\] tick: " keeper-rs.log || {
-            echo "::error::The Rust keeper didn't finish a tick"
+          grep -qE '\] tick: [1-9][0-9]* due, [1-9][0-9]* executed' keeper-rs.log || {
+            echo "::error::The Rust keeper didn't execute a due job"
             exit 1
           }
           if [ "$status" -ne 0 ] || ! grep -q "shutting down (SIGTERM)" keeper-rs.log; then
@@ -229,6 +264,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Registry event decoders are up to date (issue #425)
+        # registryEvents.test.ts only notices a missing event or field. This
+        # also catches a changed field type, a reorder or a hand edit. To fix
+        # it, run `just events` and commit the result.
+        run: |
+          python3 scripts/gen-events.py
+          git diff --exit-code -- packages/sdk/src/registryEvents.ts || {
+            echo "::error file=packages/sdk/src/registryEvents.ts::Out of date: run 'just events' and commit the result"
+            exit 1
+          }
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -238,6 +283,24 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: TypeScript coverage by workspace (issue #256)
+        run: |
+          : > "$RUNNER_TEMP/typescript-coverage.txt"
+          for workspace in @sorocron/sdk @sorocron/react sorocron-keeper-bot sorocron-app; do
+            echo "### $workspace" | tee -a "$RUNNER_TEMP/typescript-coverage.txt"
+            npm run coverage -w "$workspace" 2>&1 | tee -a "$RUNNER_TEMP/typescript-coverage.txt"
+          done
+          {
+            echo '### TypeScript coverage'
+            echo '```text'
+            cat "$RUNNER_TEMP/typescript-coverage.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: typescript-coverage
+          path: '**/coverage/**'
+          if-no-files-found: error
       # What `npm publish` would ship for the SDK and React hooks (#115).
       - name: Check the npm packages
         run: node scripts/prepare-npm.mjs
@@ -255,9 +318,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Check example READMEs and index links
+        run: bash scripts/check-examples.sh
       - uses: taiki-e/install-action@v2
         with:
           tool: mdbook
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      # prepare-book generates the SDK and React API reference with TypeDoc;
+      # it fails the docs job if the public declarations no longer document.
+      - run: npm ci
       - run: node scripts/prepare-book.mjs
       # Links between repository files, checked offline (no network), after
       # prepare-book.mjs has rewritten them for the site in book/src.
@@ -268,9 +341,12 @@ jobs:
           args: >-
             --offline --no-progress --include-fragments
             --exclude-path 'book/SUMMARY\.md'
+            --exclude-path 'node_modules'
             './**/*.md'
           fail: true
       - run: mdbook build book
+      - name: Registry error table matches the contract (issue #249)
+        run: node scripts/check-error-docs.mjs
 
   keeper-rs:
     name: Rust keeper (fmt, clippy, test)
@@ -352,10 +428,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: azure/setup-helm@v4
+      - uses: helm/kind-action@v1.12.0
       - name: values.schema.json accepts the defaults and rejects bad values (issue #241)
         run: |
           helm lint deploy/helm/sorocron-keeper
-          for bad in 'keeper: { batchsize: 5 }' 'keeper: { batchSize: "10" }' 'keeper: { batchSize: 21 }' 'keeper: { feePercentile: p75 }'; do
+          for bad in 'keeper: { implementation: go }' 'keeper: { batchsize: 5 }' 'keeper: { batchSize: "10" }' 'keeper: { batchSize: 21 }' 'keeper: { feePercentile: p75 }' \
+            'metrics: { serviceMonitor: true }' 'metrics: { serviceMonitor: { interval: 30 } }' 'metrics: { serviceMonitor: { interval: soon } }'; do
             echo "$bad" > bad.yaml
             if helm lint deploy/helm/sorocron-keeper -f bad.yaml >/dev/null 2>&1; then
               echo "::error::helm lint accepted invalid values: $bad"
@@ -364,7 +442,7 @@ jobs:
           done
       - name: Unset settings keep the keeper defaults
         run: |
-          helm template keeper deploy/helm/sorocron-keeper > default.yaml
+          helm template keeper deploy/helm/sorocron-keeper > default.yaml && grep -qF 'ghcr.io/sorocon-labs/sorocron-keeper:' default.yaml && helm lint deploy/helm/sorocron-keeper --set keeper.implementation=rust && helm template keeper deploy/helm/sorocron-keeper --set keeper.implementation=rust > rust.yaml && grep -qF 'ghcr.io/sorocon-labs/sorocron-keeper-rs:' rust.yaml && ! grep -qF 'RESYNC_EVERY_TICKS' rust.yaml
           grep "name: [A-Z_]*, value" default.yaml
           if grep -Eq "STELLAR_RPC_URLS|RESYNC_EVERY_TICKS|MAX_COST_PER_JOB_STROOPS|MAX_RESTORE_FEE_STROOPS|TOPUP_STAKE_TO_XLM" default.yaml; then
             echo "::error::A setting left unset reached the keeper's environment"
@@ -405,6 +483,28 @@ jobs:
               exit 1
             }
           done
+      - name: ServiceMonitor renders only when enabled (issue #424)
+        run: |
+          helm template keeper deploy/helm/sorocron-keeper > monitor-off.yaml
+          if grep -q "kind: ServiceMonitor" monitor-off.yaml; then
+            echo "::error::ServiceMonitor rendered while disabled"
+            exit 1
+          fi
+          cat > monitor.yaml <<'EOF'
+          metrics:
+            serviceMonitor:
+              enabled: true
+              interval: 15s
+              labels:
+                release: prometheus
+          EOF
+          helm template keeper deploy/helm/sorocron-keeper -f monitor.yaml > monitor-on.yaml
+          for expected in 'kind: ServiceMonitor' 'release: prometheus' 'port: metrics, path: /metrics, interval: 15s'; do
+            grep -qF "$expected" monitor-on.yaml || {
+              echo "::error::Expected $expected"
+              exit 1
+            }
+          done
       - name: Every setting can be set from values
         run: |
           cat > settings.yaml <<'EOF'
@@ -430,6 +530,49 @@ jobs:
           done
       - name: Kubernetes manifest matches the chart defaults (issue #238)
         run: bash scripts/check-k8s-parity.sh
+      - name: Optional monitoring and network policies render
+        run: |
+          cat > optional-policies.yaml <<'EOF'
+          metrics:
+            prometheusRule:
+              enabled: true
+              labels:
+                release: kube-prometheus-stack
+          grafanaDashboard:
+            enabled: true
+            namespace: monitoring
+          networkPolicy:
+            enabled: true
+            egress:
+              cidrs: ["10.20.0.0/16"]
+              extraPorts:
+                - { port: 8000, protocol: TCP }
+          EOF
+          helm template keeper deploy/helm/sorocron-keeper -f optional-policies.yaml > optional.yaml
+          for kind in NetworkPolicy PrometheusRule ConfigMap; do
+            grep -q "kind: $kind" optional.yaml || { echo "::error::$kind did not render"; exit 1; }
+          done
+          grep -q 'release: kube-prometheus-stack' optional.yaml
+          grep -q 'port: 8000' optional.yaml
+      - name: Render chart values against Kubernetes schemas (issue #246)
+        run: |
+          cat > schema-values.yaml <<'EOF'
+          metrics:
+            serviceMonitor: { enabled: true }
+          EOF
+          for values in /dev/null schema-values.yaml optional-policies.yaml; do
+            helm template keeper deploy/helm/sorocron-keeper -f "$values" | \
+              docker run --rm -i ghcr.io/yannh/kubeconform:v0.7.0 \
+                -strict -ignore-missing-schemas -kubernetes-version 1.30.0 -summary -
+          done
+      - name: Install chart on kind and start the pod (issue #246)
+        run: |
+          kubectl create secret generic sorocron-keeper --from-literal=STELLAR_SECRET_KEY=smoke-test
+          helm install keeper deploy/helm/sorocron-keeper \
+            --set image.repository=busybox --set image.tag=1.36 \
+            --set 'command={/bin/sh,-c}' --set 'args={sleep 90}'
+          kubectl wait --for=jsonpath='{.status.phase}'=Running pod -l app.kubernetes.io/instance=keeper --timeout=90s
+          kubectl get pods -l app.kubernetes.io/instance=keeper -o wide
 
   systemd-units:
     name: systemd units verify

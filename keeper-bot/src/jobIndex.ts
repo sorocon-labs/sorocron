@@ -155,6 +155,10 @@ export class JobIndex {
           job.balance -= event.fee;
         }
         return 0;
+      // Published before the run's `job_executed`, which then takes the fee off.
+      case "job_auto_funded":
+        if (job) job.balance += event.amount;
+        return 0;
       case "job_funded":
       case "job_withdrawn":
       case "job_exhausted":

@@ -186,6 +186,8 @@ impl Payroll {
 
 #[cfg(test)]
 mod test {
+    extern crate std;
+
     use super::{
         Error, Payroll, PayrollClient, PayrollPaid, Recipient, RecipientsSet, MAX_RECIPIENTS,
     };
@@ -193,7 +195,7 @@ mod test {
         testutils::{Address as _, Events as _},
         vec, Address, Event, Vec,
     };
-    use sorocron_testkit::Harness;
+    use sorocron_testkit::{Harness, JobParamsExt};
 
     const PERIOD: u64 = 2_592_000; // 30 days
     const ONE_TOKEN: i128 = 10_000_000; // 7-decimal SEP-41
@@ -363,6 +365,44 @@ mod test {
             payroll.try_set_recipients(&too_many),
             Err(Ok(Error::TooManyRecipients))
         );
+    }
+
+    #[test]
+    fn twenty_recipient_pay_runs_through_registry_within_limits() {
+        let (h, payroll) = setup();
+        let mut recipients = Vec::new(&h.env);
+        let mut addresses = std::vec::Vec::new();
+        for _ in 0..MAX_RECIPIENTS {
+            let address = Address::generate(&h.env);
+            addresses.push(address.clone());
+            recipients.push_back(Recipient {
+                address,
+                amount: ONE_TOKEN,
+            });
+        }
+        payroll.set_recipients(&recipients);
+        h.sac
+            .mint(&payroll.address, &(ONE_TOKEN * MAX_RECIPIENTS as i128));
+
+        // The payroll is both the target and resolver. This exercises the
+        // registry's resolver call and all twenty token transfers in one job.
+        let params = h
+            .params(&payroll.address, "pay", vec![&h.env], PERIOD)
+            .with_resolver(&payroll.address);
+        let job = h.create(&params);
+        h.run(job);
+
+        for address in addresses {
+            assert_eq!(h.token.balance(&address), ONE_TOKEN);
+        }
+
+        // Soroban's current transaction envelope permits 100M instructions,
+        // 100 ledger reads and 100 writes. Keep this regression test tied to
+        // those limits so the documented cap cannot silently become unusable.
+        let resources = h.env.cost_estimate().resources();
+        assert!(resources.instructions < 100_000_000);
+        assert!(resources.memory_read_entries + resources.disk_read_entries < 100);
+        assert!(resources.write_entries < 100);
     }
 
     #[test]

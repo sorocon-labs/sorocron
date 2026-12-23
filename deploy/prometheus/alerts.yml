@@ -94,3 +94,21 @@ groups:
         annotations:
           summary: "A registry upgrade was announced"
           description: "It can be applied from {{ $value | humanizeTimestamp }}. Unbond before then if you don't want to run under the new code."
+
+      - alert: SoroCronKeeperStakeBelowMinimum
+        expr: sorocron_keeper_stake_stroops < sorocron_keeper_min_stake_stroops
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Keeper stake is below the registry minimum"
+          description: "The keeper's stake has been below the minimum for 5 minutes, so the registry is skipping it. Top up with `keeper topup` to restore eligibility."
+
+      - alert: SoroCronKeeperUnbonding
+        expr: sorocron_keeper_unbonding_at_seconds > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Keeper is unbonding"
+          description: "The keeper entered unbonding at {{ $value | humanizeTimestamp }}. Expect the payout after unbonding completes; no top-up is needed."
