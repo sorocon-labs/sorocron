@@ -24,6 +24,7 @@ cargo run --release -- --dry-run --once # simulate only, never send
 | `MAX_INCLUSION_FEE` | `100000` stroops: the highest inclusion fee it bids |
 | `INCLUSION_FEE` | off; set it to always bid this many stroops instead |
 | `BATCH_SIZE` | `10` jobs per `execute_batch` (at most 20) |
+| `RESYNC_EVERY_TICKS` | `360`: read every job again after this many ticks, as a safety net for the event index |
 | `MIN_PROFIT_STROOPS` | `0`: skip batches whose XLM fees don't cover the network cost by this much |
 | `METRICS_PORT` | off; set it to serve `/metrics` and `/healthz` |
 | `LOG_FORMAT` | `text`; set to `json` for one JSON object per line |
@@ -79,12 +80,21 @@ failing or lagging endpoint, logging `switching RPC endpoint from ... to
 key: `sorocron_keeper_rpc_up`, `sorocron_keeper_rpc_active` and
 `sorocron_keeper_rpc_latest_ledger`, with an `endpoint` label.
 
-Each tick it reads `job_count`, finds the due jobs with `due_jobs(start, limit)`
-pages of `limits().max_get_jobs_limit` ids (3 simulations for 120 jobs, instead
-of one `is_due` per job; registries without `limits` still get `is_due` per
-job), and runs the due jobs in `execute_batch` transactions of up to `BATCH_SIZE`. Each batch is
+The first tick reads every job with `get_jobs` pages (50 per call). After
+that the keeper follows the registry's events with one `getEvents` call per
+tick and picks the due jobs from its own index, so a tick's cost follows the
+jobs that are due rather than all of them. It reads every job again every
+`RESYNC_EVERY_TICKS` ticks, after switching RPC endpoint, and when its cursor
+falls outside the server's event window. If the index can't be built (the
+server doesn't serve events, say), it logs why, asks the registry with
+`due_jobs(start, limit)` pages instead, and tries again 30 ticks later. A
+`--once` pass always uses those pages, since it would use an index only once;
+registries without `limits` get one `is_due` per job.
+
+Due jobs run in `execute_batch` transactions of up to `BATCH_SIZE`. Each batch is
 simulated first: the result says which jobs would run (resolvers, windows and
-dependencies included), and the batch is only sent if something runs and,
+dependencies included). Jobs that wouldn't are left out of the transaction,
+and it is only sent if something runs and,
 when jobs pay in XLM, their fees cover the resource and inclusion fees. The
 transaction is assembled from the simulation (footprint, resource fee,
 authorization entries), signed with the keeper's ed25519 key and submitted
@@ -162,7 +172,7 @@ Kubernetes CronJobs can treat a non-zero exit as a failed pass.
 
 | | TypeScript (`keeper-bot`) | Rust (`keeper-rs`) |
 |---|---|---|
-| Finding due jobs | Index kept from registry events | `due_jobs` pages each tick |
+| Finding due jobs | Index kept from registry events | Same; `due_jobs` pages for `--once` or without events |
 | `execute_batch` with simulation and profit check | Yes | Yes |
 | Prometheus `/metrics` and `/healthz` | Yes | Yes, core metrics with the same names |
 | Inclusion fee | Bids from recent network fees, escalates on failure | Same, or a fixed `INCLUSION_FEE` |

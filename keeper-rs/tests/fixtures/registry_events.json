@@ -1,0 +1,62 @@
+[
+  {
+    "type": "contract",
+    "ledger": 6358111,
+    "ledgerClosedAt": "2026-12-21T00:50:11Z",
+    "contractId": "CDQPGH3YKV22VYFCZ4WUSOWFBM26PZDCTATCNBRUKLOUYAIJWDCQ6PE4",
+    "id": "0027307878809391104-0000000001",
+    "operationIndex": 0,
+    "transactionIndex": 13,
+    "txHash": "6b908a60c8c681b00c69cdb93d79cb806b56cca4466714f0649b1bab5011c911",
+    "topic": [
+      "AAAADwAAAAtqb2JfY3JlYXRlZAA=",
+      "AAAABQAAAAAAAAAD"
+    ],
+    "value": "AAAAEQAAAAEAAAAFAAAADwAAAAdkZXBvc2l0AAAAAAoAAAAAAAAAAAAAAAAAB6EgAAAADwAAAAtmZWVfcGVyX3J1bgAAAAAKAAAAAAAAAAAAAAAAAAGGoAAAAA8AAAAIaW50ZXJ2YWwAAAAFAAAAAAAAADwAAAAPAAAABW93bmVyAAAAAAAAEgAAAAAAAAAAlECxZMZqO7mvLqRGTsdAHZrBNEzCQDhpyYZLAgfgNoIAAAAPAAAABnRhcmdldAAAAAAAEgAAAAEg0HT2pfZO9ivI1Ogi/j8uVShCL7Kveiz0qTwvqAMfIA=="
+  },
+  {
+    "type": "contract",
+    "ledger": 6358194,
+    "ledgerClosedAt": "2026-12-21T00:57:06Z",
+    "contractId": "CDQPGH3YKV22VYFCZ4WUSOWFBM26PZDCTATCNBRUKLOUYAIJWDCQ6PE4",
+    "id": "0027308235291668480-0000000001",
+    "operationIndex": 0,
+    "transactionIndex": 11,
+    "txHash": "2abd450d4c757dd6145656e5d101e47693ed417299b2da57a4696e9c1ee0ec57",
+    "topic": [
+      "AAAADwAAAA1qb2JfY2FuY2VsbGVkAAAA",
+      "AAAABQAAAAAAAAAE"
+    ],
+    "value": "AAAAEQAAAAEAAAABAAAADwAAAAZyZWZ1bmQAAAAAAAoAAAAAAAAAAAAAAAAAB6Eg"
+  },
+  {
+    "type": "contract",
+    "ledger": 6358124,
+    "ledgerClosedAt": "2026-12-21T00:51:16Z",
+    "contractId": "CDQPGH3YKV22VYFCZ4WUSOWFBM26PZDCTATCNBRUKLOUYAIJWDCQ6PE4",
+    "id": "0027307934643974144-0000000001",
+    "operationIndex": 0,
+    "transactionIndex": 15,
+    "txHash": "eab65376279368353b8e998a2cff5cb426b713d7ddf4af822d16de97cc9b33da",
+    "topic": [
+      "AAAADwAAAA1rZWVwZXJfc3Rha2VkAAAA",
+      "AAAAEgAAAAAAAAAAlECxZMZqO7mvLqRGTsdAHZrBNEzCQDhpyYZLAgfgNoI="
+    ],
+    "value": "AAAAEQAAAAEAAAACAAAADwAAAAZhbW91bnQAAAAAAAoAAAAAAAAAAAAAAAAAmJaAAAAADwAAAAV0b3RhbAAAAAAAAAoAAAAAAAAAAAAAAAAAmJaA"
+  },
+  {
+    "type": "contract",
+    "ledger": 6358196,
+    "ledgerClosedAt": "2026-12-21T00:57:16Z",
+    "contractId": "CDQPGH3YKV22VYFCZ4WUSOWFBM26PZDCTATCNBRUKLOUYAIJWDCQ6PE4",
+    "id": "0027308243881598976-0000000000",
+    "operationIndex": 0,
+    "transactionIndex": 10,
+    "txHash": "fd5df5f331ea0b70c9969b5653cbc7f7afad82cbfba2d97c269e79101560e088",
+    "topic": [
+      "AAAADwAAABBrZWVwZXJfdW5ib25kaW5n",
+      "AAAAEgAAAAAAAAAAlECxZMZqO7mvLqRGTsdAHZrBNEzCQDhpyYZLAgfgNoI="
+    ],
+    "value": "AAAAEQAAAAEAAAABAAAADwAAAA93aXRoZHJhd2FibGVfYXQAAAAABQAAAABrKId8"
+  }
+]

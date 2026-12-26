@@ -46,6 +46,9 @@ pub struct Config {
     /// Highest inclusion fee the keeper bids, in stroops.
     pub max_inclusion_fee: u32,
     pub once: bool,
+    /// Read every job again after this many ticks, as a safety net for the
+    /// event index.
+    pub resync_every: u64,
     /// Simulate everything but never send.
     pub dry_run: bool,
     /// Jobs per `execute_batch` (1-20).
@@ -239,6 +242,20 @@ pub fn parse_batch_size(raw: Option<&str>) -> Result<usize, ConfigError> {
     }
 }
 
+/// `RESYNC_EVERY_TICKS`: unset or empty is 360; anything else must be a whole
+/// number of at least 1.
+pub fn parse_resync_every(raw: Option<&str>) -> Result<u64, ConfigError> {
+    let Some(v) = raw.map(str::trim).filter(|v| !v.is_empty()) else {
+        return Ok(360);
+    };
+    match v.parse::<u64>() {
+        Ok(n) if n > 0 => Ok(n),
+        _ => err(format!(
+            "RESYNC_EVERY_TICKS must be a whole number of at least 1 (got {v})"
+        )),
+    }
+}
+
 /// `ALERT_FORMAT`: unset or empty is `generic`; an unknown format is an error,
 /// since the webhook would reject every alert.
 pub fn parse_alert_format(raw: Option<&str>) -> Result<WebhookFormat, ConfigError> {
@@ -383,6 +400,7 @@ impl Config {
             fee_percentile: fee.percentile,
             max_inclusion_fee: fee.max,
             once: args.iter().any(|a| a == "--once"),
+            resync_every: parse_resync_every(env::var("RESYNC_EVERY_TICKS").ok().as_deref())?,
             dry_run,
             batch_size: parse_batch_size(env::var("BATCH_SIZE").ok().as_deref())?,
             min_profit: number("MIN_PROFIT_STROOPS", 0)?,
@@ -597,7 +615,7 @@ mod tests {
 
 #[cfg(test)]
 mod poll_interval_tests {
-    use super::{parse_poll_interval, MIN_POLL_INTERVAL_MS};
+    use super::{parse_poll_interval, parse_resync_every, MIN_POLL_INTERVAL_MS};
 
     #[test]
     fn unset_or_empty_is_the_default() {
@@ -630,6 +648,20 @@ mod poll_interval_tests {
         for raw in ["0", "1", "999"] {
             let msg = parse_poll_interval(Some(raw)).unwrap_err().to_string();
             assert!(msg.contains("at least 1000"), "{msg}");
+        }
+    }
+
+    #[test]
+    fn reads_how_often_to_resync() {
+        for default in [None, Some(""), Some(" ")] {
+            assert_eq!(parse_resync_every(default).unwrap(), 360);
+        }
+        assert_eq!(parse_resync_every(Some("720")).unwrap(), 720);
+        for bad in ["0", "-1", "1.5", "often"] {
+            assert_eq!(
+                parse_resync_every(Some(bad)).unwrap_err().0,
+                format!("RESYNC_EVERY_TICKS must be a whole number of at least 1 (got {bad})")
+            );
         }
     }
 }

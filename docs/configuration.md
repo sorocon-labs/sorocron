@@ -30,7 +30,7 @@ The TypeScript keeper, the CLI and the deploy and demo scripts read environment 
 | `FEE_PERCENTILE` | `p70` | yes | Inclusion fee bid from recent Soroban fees, raised after failed sends: `p10`, `p20`, ... `p90`, `p95` or `p99`; anything else is an error |
 | `MAX_INCLUSION_FEE` | `100000` | yes | Ceiling for that bid, in stroops |
 | `INCLUSION_FEE` | off | Rust only | A fixed inclusion fee bid in stroops instead of `FEE_PERCENTILE`; at most `MAX_INCLUSION_FEE` |
-| `RESYNC_EVERY_TICKS` | `360` | no | Reload every job from scratch, as a safety net for the event index |
+| `RESYNC_EVERY_TICKS` | `360` | yes | Reload every job from scratch, as a safety net for the event index |
 | `MAX_RESTORE_FEE_STROOPS` | off | yes | Restore a target's archived state when it costs at most this |
 | `MAX_RENT_SUBSIDY_STROOPS` | `20000000` | no | Largest loss accepted, once per interval, for the registry's periodic TTL rent (2 XLM); `0` never accepts a loss |
 | `RENT_SUBSIDY_INTERVAL_SECONDS` | `86400` | no | Minimum time between TTL rent subsidies |

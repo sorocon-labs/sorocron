@@ -1,13 +1,16 @@
 //! The registry calls the keeper makes: reads answered by simulation
-//! (`job_count`, `limits`, `due_jobs`, `is_due`, `current_fee`, `config`, `keeper_stats`,
-//! `get_keeper`) and the transactions `execute_batch` and `stake`, which are
+//! (`job_count`, `limits`, `get_jobs`, `due_jobs`, `is_due`, `current_fee`, `config`,
+//! `keeper_stats`, `get_keeper`), its events, and the transactions `execute_batch` and `stake`, which are
 //! simulated, checked, assembled, signed and sent, from the keeper's account
 //! or from a channel account, plus the `RestoreFootprint` a simulation can
 //! ask for first.
 
 use ed25519_dalek::SigningKey;
 use sha2::{Digest, Sha256};
-use stellar_rpc_client::{AuthMode, Client, FeeStat, SimulateTransactionResponse};
+use stellar_rpc_client::{
+    AuthMode, Client, EventStart, EventType, FeeStat, GetEventsResponse,
+    SimulateTransactionResponse,
+};
 use stellar_xdr::{
     Asset, ContractId, ContractIdPreimage, Hash, HashIdPreimage, HashIdPreimageContractId,
     Int128Parts, Limits, ReadXdr, ScAddress, ScVal, SorobanAuthorizationEntry,
@@ -18,6 +21,7 @@ use stellar_xdr::{
 
 use crate::config::{address, Config};
 use crate::fees::MIN_FEE;
+use crate::job_index::{job_from, IndexedJob};
 use crate::topup::KeeperStake;
 use crate::tx::{self, Error};
 
@@ -290,7 +294,7 @@ pub fn native_token_id(passphrase: &str) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
 
-fn i128_of(value: &ScVal) -> Option<i128> {
+pub fn i128_of(value: &ScVal) -> Option<i128> {
     match value {
         ScVal::I128(parts) => Some(((parts.hi as i128) << 64) | parts.lo as i128),
         _ => None,
@@ -298,7 +302,7 @@ fn i128_of(value: &ScVal) -> Option<i128> {
 }
 
 /// The value under `key` in a contract struct (a symbol-keyed map).
-fn field<'a>(value: &'a ScVal, key: &str) -> Option<&'a ScVal> {
+pub fn field<'a>(value: &'a ScVal, key: &str) -> Option<&'a ScVal> {
     let ScVal::Map(Some(entries)) = value else {
         return None;
     };
@@ -331,13 +335,15 @@ pub fn job_ids(value: &ScVal) -> Option<Vec<u64>> {
         .collect()
 }
 
-/// The registry settings the keeper needs, read once at startup.
+/// The registry settings the keeper needs.
 #[derive(Debug, Default, PartialEq)]
 pub struct Settings {
     /// Jobs pay keepers in native XLM, so fees and network cost compare.
     pub fee_is_native: bool,
     /// Stake a keeper needs to execute, in the stake token's units.
     pub min_stake: i128,
+    /// Nothing can run: the registry is paused or has no executor yet.
+    pub halted: bool,
 }
 
 /// Reads `Settings` from the value `config()` returned.
@@ -348,6 +354,8 @@ pub fn settings_from(config: &ScVal, native_token: [u8; 32]) -> Settings {
             Some(ScVal::Address(ScAddress::Contract(id))) if id.0 .0 == native_token
         ),
         min_stake: field(config, "min_stake").and_then(i128_of).unwrap_or(0),
+        halted: matches!(field(config, "paused"), Some(ScVal::Bool(true)))
+            || matches!(field(config, "executor"), Some(ScVal::Void)),
     }
 }
 
@@ -400,6 +408,9 @@ pub fn keeper_stake(value: &ScVal) -> Option<KeeperStake> {
     })
 }
 
+/// An `execute_batch` transaction, its simulation and the jobs that run in it.
+type SimulatedBatch = (Transaction, SimulateTransactionResponse, Vec<u64>);
+
 pub struct Registry {
     rpc: Client,
     config: Config,
@@ -422,6 +433,11 @@ impl Registry {
     /// Calls the registry through another RPC endpoint from now on.
     pub fn use_rpc(&mut self, rpc: Client) {
         self.rpc = rpc;
+    }
+
+    /// Jobs per `execute_batch`.
+    pub fn batch_size(&self) -> usize {
+        self.config.batch_size
     }
 
     /// Recent Soroban inclusion fees, to bid from.
@@ -525,6 +541,48 @@ impl Registry {
             Err(_) => None,
         };
         Ok(*self.page.get_or_init(|| page))
+    }
+
+    /// The jobs with ids in `[start, start + limit)` and the ledger they were
+    /// read at, one simulation. Cancelled ids are left out.
+    pub async fn get_jobs(&self, start: u64, limit: u32) -> Result<(Vec<IndexedJob>, u32), Error> {
+        let args = vec![ScVal::U64(start), ScVal::U32(limit)];
+        let (_, sim, value) = self
+            .simulate("get_jobs", args, MIN_FEE)
+            .await?
+            .map_err(Error::from)?;
+        let jobs = match &value {
+            ScVal::Vec(Some(items)) => items.iter().map(job_from).collect(),
+            _ => None,
+        };
+        match jobs {
+            Some(jobs) => Ok((jobs, sim.latest_ledger)),
+            None => Err("get_jobs returned jobs this keeper can't read".into()),
+        }
+    }
+
+    /// The latest ledger the RPC server has.
+    pub async fn latest_ledger(&self) -> Result<u32, Error> {
+        Ok(self.rpc.get_latest_ledger().await?.sequence)
+    }
+
+    /// One page of the registry's events.
+    pub async fn events(
+        &self,
+        start: EventStart,
+        limit: usize,
+    ) -> Result<GetEventsResponse, Error> {
+        let registry = stellar_strkey::Contract(self.config.registry);
+        Ok(self
+            .rpc
+            .get_events(
+                start,
+                Some(EventType::Contract),
+                &[registry.to_string().as_str().to_owned()],
+                &[],
+                Some(limit),
+            )
+            .await?)
     }
 
     /// The due job ids in `[start, start + limit)`, one simulation.
@@ -632,17 +690,15 @@ impl Registry {
         }
     }
 
-    /// Runs every job in `job_ids` that may run now in one transaction from
-    /// `source` (the keeper, or a channel account) bidding `inclusion_fee`,
-    /// once simulation shows something runs and, when fees are in XLM, that
-    /// the fees cover the cost by `min_profit` stroops.
-    pub async fn execute_batch(
+    /// Simulates `execute_batch(job_ids)` from `source` and checks what it
+    /// authorizes. Returns the transaction, its simulation and the jobs that
+    /// would run, or the outcome when it can't go ahead.
+    async fn simulate_batch(
         &self,
         source: &SigningKey,
         job_ids: &[u64],
-        fee_is_native: bool,
         inclusion_fee: u32,
-    ) -> Result<BatchOutcome, Error> {
+    ) -> Result<Result<SimulatedBatch, BatchOutcome>, Error> {
         let ids = ScVal::Vec(Some(
             job_ids
                 .iter()
@@ -658,11 +714,11 @@ impl Registry {
             Ok(simulated) => simulated,
             // Registry errors (paused, not staked) apply to every job; any
             // other failure comes from something one of the jobs does.
-            Err(reason) if reason.contains('#') => return Ok(BatchOutcome::Skipped(reason)),
-            Err(reason) => return Ok(BatchOutcome::JobProblem(reason)),
+            Err(reason) if reason.contains('#') => return Ok(Err(BatchOutcome::Skipped(reason))),
+            Err(reason) => return Ok(Err(BatchOutcome::JobProblem(reason))),
         };
         if let Some(restore) = restore_needed(&sim)? {
-            return Ok(BatchOutcome::NeedsRestore(restore));
+            return Ok(Err(BatchOutcome::NeedsRestore(restore)));
         }
         let auth: Vec<SorobanAuthorizationEntry> = sim
             .results()?
@@ -672,13 +728,40 @@ impl Registry {
             .unwrap_or_default();
         let keeper = tx::account_sc_address(&self.config.keeper);
         if let Err(reason) = check_auth(&auth, self.config.registry, "execute_batch", &keeper) {
-            return Ok(BatchOutcome::JobProblem(reason));
+            return Ok(Err(BatchOutcome::JobProblem(reason)));
         }
-        let ran: Vec<u64> = job_ids
+        let ran = job_ids
             .iter()
             .zip(ran_flags(&value, job_ids.len()))
             .filter_map(|(id, ran)| ran.then_some(*id))
             .collect();
+        Ok(Ok((unsigned, sim, ran)))
+    }
+
+    /// Runs every job in `job_ids` that may run now in one transaction from
+    /// `source` (the keeper, or a channel account) bidding `inclusion_fee`,
+    /// once simulation shows something runs and, when fees are in XLM, that
+    /// the fees cover the cost by `min_profit` stroops.
+    pub async fn execute_batch(
+        &self,
+        source: &SigningKey,
+        job_ids: &[u64],
+        fee_is_native: bool,
+        inclusion_fee: u32,
+    ) -> Result<BatchOutcome, Error> {
+        let (unsigned, sim, ran) = match self.simulate_batch(source, job_ids, inclusion_fee).await?
+        {
+            // Jobs that can't run yet (a resolver says no, say) would still
+            // add to the transaction's cost: send only the ones that can.
+            Ok((_, _, ran)) if !ran.is_empty() && ran.len() < job_ids.len() => {
+                match self.simulate_batch(source, &ran, inclusion_fee).await? {
+                    Ok(simulated) => simulated,
+                    Err(outcome) => return Ok(outcome),
+                }
+            }
+            Ok(simulated) => simulated,
+            Err(outcome) => return Ok(outcome),
+        };
         if ran.is_empty() {
             return Ok(BatchOutcome::Skipped("nothing would run".into()));
         }
@@ -1159,7 +1242,8 @@ mod tests {
             settings_from(&config, native),
             Settings {
                 fee_is_native: true,
-                min_stake: 1_000_000_000
+                min_stake: 1_000_000_000,
+                halted: false,
             }
         );
         assert!(!settings_from(&config, [9u8; 32]).fee_is_native);

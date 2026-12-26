@@ -18,6 +18,7 @@ Keepers watch the registry for due jobs, execute them and earn the job fee. Soro
 | `keeper-bot/src/cli.ts` | The `sorocron` CLI: jobs, keeper stake, registry views |
 | `keeper-bot/src/deploy.ts`, `demo.ts` | Deploy your own copy and run the end-to-end demo |
 | `keeper-rs/src` | Standalone Rust keeper using `stellar-rpc-client` |
+| `keeper-rs/src/job_index.rs` | The same event-indexed job tracking for the Rust keeper |
 
 ## Build and test
 
