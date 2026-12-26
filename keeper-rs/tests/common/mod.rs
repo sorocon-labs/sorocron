@@ -6,15 +6,15 @@
 #![allow(dead_code)]
 
 use std::{
-    io::{Read, Write},
+    io::{BufRead, BufReader, Read, Write},
     net::{TcpListener, TcpStream},
-    process::{Command, Output},
+    process::{Child, Command, Output, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use serde_json::{json, Value};
@@ -185,6 +185,60 @@ pub fn applied() -> Value {
 /// stub's registry, a fixed 100-stroop bid and text logs. `env` adds or
 /// overrides variables; the keeper settings tests change start out unset.
 pub fn run_keeper(rpc_url: &str, args: &[&str], env: &[(&str, &str)]) -> Output {
+    keeper(rpc_url, args, env)
+        .output()
+        .expect("run sorocron-keeper")
+}
+
+/// A keeper left running, ticking every second; killed when dropped.
+pub struct Running {
+    child: Child,
+    log: Arc<Mutex<String>>,
+}
+
+impl Running {
+    pub fn start(rpc_url: &str, args: &[&str], env: &[(&str, &str)]) -> Running {
+        let mut child = keeper(rpc_url, args, env)
+            .env("POLL_INTERVAL_MS", "1000")
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("start sorocron-keeper");
+        let log = Arc::new(Mutex::new(String::new()));
+        let (stdout, copy) = (child.stdout.take().expect("stdout"), Arc::clone(&log));
+        thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                let mut log = copy.lock().unwrap();
+                log.push_str(&line);
+                log.push('\n');
+            }
+        });
+        Running { child, log }
+    }
+
+    /// Waits until the keeper has logged `ticks` tick lines, stops it and
+    /// returns its log.
+    pub fn stop_after(mut self, ticks: usize) -> String {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let log = self.log.lock().unwrap().clone();
+            if log.matches("] tick: ").count() >= ticks {
+                let _ = self.child.kill();
+                return log;
+            }
+            assert!(Instant::now() < deadline, "no {ticks} ticks yet:\n{log}");
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn keeper(rpc_url: &str, args: &[&str], env: &[(&str, &str)]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_sorocron-keeper"));
     command
         .args(args)
@@ -201,13 +255,15 @@ pub fn run_keeper(rpc_url: &str, args: &[&str], env: &[(&str, &str)]) -> Output 
         "TOPUP_STAKE_TO_XLM",
         "MIN_PROFIT_STROOPS",
         "MAX_COST_PER_JOB_STROOPS",
+        "RESYNC_EVERY_TICKS",
+        "CHANNEL_SECRET_KEYS",
     ] {
         command.env_remove(name);
     }
     for (name, value) in env {
         command.env(name, value);
     }
-    command.output().expect("run sorocron-keeper")
+    command
 }
 
 fn read_request(stream: &mut TcpStream) -> Option<Vec<u8>> {

@@ -6,9 +6,11 @@
 //!   cargo run --release -- --once    one pass
 //!   cargo run --release -- --dry-run simulate only, never send
 //!
-//! Each tick it reads `job_count` and pages through `due_jobs` (one call per
-//! `max_get_jobs_limit` ids; `is_due` per job on registries without it), then
-//! runs the due jobs in `execute_batch` transactions of up to `BATCH_SIZE`.
+//! It reads every job once and follows the registry's events from there
+//! (`job_index`), so each tick picks the due jobs locally. A `--once` pass, or
+//! an RPC server without events, pages through `due_jobs` instead (one call
+//! per `max_get_jobs_limit` ids; `is_due` per job on registries without it).
+//! It runs the due jobs in `execute_batch` transactions of up to `BATCH_SIZE`.
 //! Each batch is simulated first and only sent when something in it runs
 //! and, for jobs paid in XLM, the fees cover the network cost. With
 //! `METRICS_PORT` set it serves Prometheus metrics on `/metrics` and a
@@ -28,8 +30,6 @@ mod cli;
 mod config;
 mod endpoints;
 mod fees;
-// Not used by the tick yet: it pages `due_jobs` until this is wired in (#137).
-#[allow(dead_code)]
 mod job_index;
 mod metrics;
 mod registry;
@@ -47,7 +47,7 @@ use endpoints::{endpoint_label, Endpoints};
 use fees::{is_fee_related, FeeStrategy};
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use metrics::Metrics;
-use registry::{batches, halves, BatchOutcome, Registry, RestorePlan, Standing};
+use registry::{batches, halves, BatchOutcome, Registry, RestorePlan, Settings, Standing};
 use serde_json::json;
 use stellar_rpc_client::Client;
 use topup::{format_xlm, plan_top_up, TopUp};
@@ -221,6 +221,34 @@ impl Quarantine {
     }
 }
 
+/// Where a tick finds its due jobs: the event index when there is one, or
+/// the registry itself.
+struct Finder {
+    /// `None` for a `--once` pass, which would build the index to use it once.
+    index: Option<job_index::Follower>,
+}
+
+impl Finder {
+    async fn due(
+        &mut self,
+        registry: &Registry,
+        settings: &Settings,
+        logger: Logger,
+    ) -> Result<Vec<u64>, tx::Error> {
+        if let Some(index) = &mut self.index {
+            if let Some(due) = index.due(registry, |line| logger.info(line)).await {
+                // As `due_jobs` answers while the registry is paused.
+                return Ok(if settings.halted { vec![] } else { due });
+            }
+        }
+        let scanned = async { find_due(registry, registry.job_count().await?).await }.await;
+        if let (Err(_), Some(index)) = (&scanned, &mut self.index) {
+            index.retry_soon();
+        }
+        scanned
+    }
+}
+
 /// The due job ids among `0..count`, in id order. Pages through
 /// `due_jobs` (one simulation per `max_get_jobs_limit` ids, so 3 for 120
 /// jobs) instead of one `is_due` simulation per job; falls back to `is_due`
@@ -252,24 +280,23 @@ async fn find_due(registry: &Registry, count: u64) -> Result<Vec<u64>, tx::Error
 /// sequence number.
 async fn tick(
     registry: &Registry,
+    finder: &mut Finder,
     sources: &[SigningKey],
-    batch_size: usize,
-    fee_is_native: bool,
+    settings: &Settings,
     fees: &mut FeeStrategy,
     quarantine: &mut Quarantine,
     logger: Logger,
 ) -> Result<TickSummary, tx::Error> {
     let mut summary = TickSummary::default();
     quarantine.next();
-    let count = registry.job_count().await?;
-    let mut due = find_due(registry, count).await?;
+    let mut due = finder.due(registry, settings, logger).await?;
     summary.due = due.len() as u64;
     let waiting = due.len();
     due.retain(|id| !quarantine.until.contains_key(id));
     summary.quarantined = (waiting - due.len()) as u64;
     summary.skipped = summary.quarantined;
 
-    let mut queue: VecDeque<Vec<u64>> = batches(&due, batch_size).into();
+    let mut queue: VecDeque<Vec<u64>> = batches(&due, registry.batch_size()).into();
     // Batches already restored this tick: a second restore request means the
     // restore didn't help, so the batch isn't restored again.
     let mut restored: HashSet<Vec<u64>> = HashSet::new();
@@ -286,7 +313,7 @@ async fn tick(
             let bid = fees.current();
             running.push(async move {
                 let outcome = registry
-                    .execute_batch(source, &batch, fee_is_native, bid)
+                    .execute_batch(source, &batch, settings.fee_is_native, bid)
                     .await;
                 (source, batch, outcome)
             });
@@ -505,6 +532,23 @@ fn record(metrics: &Metrics, s: &TickSummary, duration: Duration) {
     );
 }
 
+/// The index's size and cost, while it is in use.
+fn record_index(metrics: &Metrics, finder: &Finder) {
+    let Some((jobs, calls)) = finder.index.as_ref().and_then(|i| i.stats()) else {
+        return;
+    };
+    metrics.set(
+        "sorocron_keeper_jobs_indexed",
+        "Live jobs in the keeper's index",
+        jobs as f64,
+    );
+    metrics.set(
+        "sorocron_keeper_rpc_calls_last_sync",
+        "RPC calls the last index sync made",
+        calls as f64,
+    );
+}
+
 /// The warning to log and the alert to send for an account holding
 /// `balance` stroops, or `None` when it has at least `min`.
 fn balance_alert(account: &str, balance: i64, min: i128) -> Option<(String, Alert)> {
@@ -696,15 +740,15 @@ fn record_stake_gauges(metrics: &Metrics, keeper: Option<&topup::KeeperStake>, m
 async fn record_stake(
     registry: &Registry,
     metrics: &Metrics,
-    min_stake: &mut i128,
+    settings: &mut Settings,
     logger: Logger,
 ) {
     match registry.settings().await {
-        Ok(settings) => *min_stake = settings.min_stake,
+        Ok(latest) => *settings = latest,
         Err(e) => logger.warn(format!("could not read the registry minimum stake: {e}")),
     }
     match registry.get_keeper().await {
-        Ok(keeper) => record_stake_gauges(metrics, keeper.as_ref(), *min_stake),
+        Ok(keeper) => record_stake_gauges(metrics, keeper.as_ref(), settings.min_stake),
         Err(e) => logger.warn(format!("could not read the keeper's stake: {e}")),
     }
 }
@@ -858,7 +902,7 @@ Run sorocron-keeper --help for usage."
         config.alert_cooldown_ms,
         format!("keeper {}… on {network}", &keeper[..6]),
     );
-    let top_up_stake_to = config.top_up_stake_to;
+    let (top_up_stake_to, resync_every) = (config.top_up_stake_to, config.resync_every);
     let (fixed_fee, fee_percentile, max_inclusion_fee) = (
         config.inclusion_fee,
         config.fee_percentile,
@@ -905,15 +949,13 @@ Run sorocron-keeper --help for usage."
         }
     }
 
-    let settings = match registry.settings().await {
+    let mut settings = match registry.settings().await {
         Ok(settings) => settings,
         Err(e) => {
             eprintln!("can't read the registry config: {e}");
             std::process::exit(1);
         }
     };
-    let fee_is_native = settings.fee_is_native;
-    let mut min_stake = settings.min_stake;
     logger.info(format!(
         "keeper {} on {network}, batches of {batch_size}{}{}{}{}{}",
         registry.keeper_address(),
@@ -951,6 +993,9 @@ Run sorocron-keeper --help for usage."
             std::process::exit(1);
         }
     };
+    let mut finder = Finder {
+        index: (!once).then(|| job_index::Follower::new(resync_every)),
+    };
     let mut quarantine = Quarantine::default();
     let mut fees = new_fees();
     // The endpoint `registry` talks to; probes may choose another.
@@ -971,6 +1016,9 @@ Run sorocron-keeper --help for usage."
                 ));
                 connected = endpoints.active();
                 registry.use_rpc(clients[connected].clone());
+                if let Some(index) = &mut finder.index {
+                    index.reset();
+                }
                 // Bid from the new endpoint's view of the network.
                 fees = new_fees();
             }
@@ -994,7 +1042,7 @@ Run sorocron-keeper --help for usage."
             )
             .await;
             if alerts.enabled() && !accounts.is_empty() && accounts[0] == keeper {
-                check_stake(&registry, min_stake, &mut alerts, logger).await;
+                check_stake(&registry, settings.min_stake, &mut alerts, logger).await;
             }
         }
         ticks += 1;
@@ -1002,14 +1050,14 @@ Run sorocron-keeper --help for usage."
             top_up_stake(&registry, top_up_stake_to, fees.current(), logger).await;
         }
         // After a top-up, so the gauges show the stake the tick runs with.
-        record_stake(&registry, &metrics, &mut min_stake, logger).await;
+        record_stake(&registry, &metrics, &mut settings, logger).await;
 
         let started = Instant::now();
         match tick(
             &registry,
+            &mut finder,
             &sources,
-            batch_size,
-            fee_is_native,
+            &settings,
             &mut fees,
             &mut quarantine,
             logger,
@@ -1019,6 +1067,7 @@ Run sorocron-keeper --help for usage."
             Ok(s) => {
                 endpoints.record_success(connected);
                 record(&metrics, &s, started.elapsed());
+                record_index(&metrics, &finder);
                 metrics.record_success(metrics::now_ms());
                 logger.tick(&s, started.elapsed());
                 failed_ticks = 0;

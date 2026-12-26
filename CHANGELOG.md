@@ -5,6 +5,7 @@ All notable changes to SoroCron are documented here. The format follows [Keep a 
 ## [Unreleased]
 
 ### Added
+- **The Rust keeper finds due jobs from registry events.** It reads every job once, then follows the registry's events, so a tick with 5 of 1,000 jobs due makes calls for those 5 instead of scanning all of them. It reads everything again every `RESYNC_EVERY_TICKS` ticks or when its place in the events is lost, and falls back to `due_jobs` pages when the RPC server has no events. Jobs that can't run yet are now left out of the transactions it sends. The Helm chart passes `keeper.resyncEveryTicks` to both keepers. ([#137](https://github.com/sorocon-labs/sorocron/issues/137))
 - **Dashboard: connect with xBull, Albedo, Lobstr and other Stellar wallets** as well as Freighter, through Stellar Wallets Kit. The picker lists Freighter under its new name, Varial.
 - **Example documentation check.** CI reports examples that lack a README or a link in the examples index. ([#350](https://github.com/sorocon-labs/sorocron/issues/350))
 - **`sorocron registry` shows the executor, tokens and limits.** The text output and `--json` now include the executor, the fee token, the stake token and the registry's caps from `limits()` (batch size, keepers per job, page size; the full `limits` object in JSON). Registries before interface v6 have no `limits()` and show "not reported" (`limits: null` in JSON). ([#405](https://github.com/sorocon-labs/sorocron/issues/405))
