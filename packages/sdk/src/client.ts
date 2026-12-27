@@ -321,9 +321,23 @@ export class SoroCron {
     return this.read("keeper_stats", { keeper });
   }
 
-  /** Keepers in the assigned-window rotation. */
-  activeKeepers(): Promise<string[]> {
-    return this.read("active_keepers");
+  /**
+   * Keepers in the assigned-window rotation, in staking order. Uses the
+   * paged view when available and falls back to the compatibility view on
+   * registries deployed before `active_keepers_page` existed.
+   */
+  async activeKeepers(): Promise<string[]> {
+    if (typeof this.client["active_keepers_page"] !== "function") {
+      return this.read("active_keepers");
+    }
+
+    const pageSize = await this.pageSize();
+    const keepers: string[] = [];
+    for (let start = 0; ; start += pageSize) {
+      const page = await this.read<string[]>("active_keepers_page", { start, limit: pageSize });
+      keepers.push(...page);
+      if (page.length < pageSize) return keepers;
+    }
   }
 
   /** The keeper reserved for the job's next run, if assigned windows are on. */

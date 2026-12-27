@@ -41,6 +41,41 @@ describe("jobsByOwner", () => {
   });
 });
 
+describe("activeKeepers (#384)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("reads the rotation a page at a time", async () => {
+    const page = vi.fn(async ({ start }: { start: number }) => ({
+      result: start < 4 ? [`GKEEPER${start}`, `GKEEPER${start + 1}`] : [],
+    }));
+    const client = {
+      spec: undefined,
+      limits: async () => ({ result: { max_get_jobs_limit: 2 } }),
+      active_keepers_page: page,
+    };
+    vi.spyOn(contract.Client, "from").mockResolvedValue(client as never);
+
+    const cron = await SoroCron.connect({ network: TESTNET });
+    expect(await cron.activeKeepers()).toEqual(["GKEEPER0", "GKEEPER1", "GKEEPER2", "GKEEPER3"]);
+    expect(page).toHaveBeenCalledTimes(3);
+    expect(page).toHaveBeenNthCalledWith(1, { start: 0, limit: 2 });
+    expect(page).toHaveBeenNthCalledWith(2, { start: 2, limit: 2 });
+    expect(page).toHaveBeenNthCalledWith(3, { start: 4, limit: 2 });
+  });
+
+  it("falls back to the compatibility view on older registries", async () => {
+    const activeKeepers = vi.fn(async () => ({ result: ["GKEEPER0", "GKEEPER1"] }));
+    const client = { spec: undefined, active_keepers: activeKeepers };
+    vi.spyOn(contract.Client, "from").mockResolvedValue(client as never);
+
+    const cron = await SoroCron.connect({ network: TESTNET });
+    expect(await cron.activeKeepers()).toEqual(["GKEEPER0", "GKEEPER1"]);
+    expect(activeKeepers).toHaveBeenCalledWith(undefined);
+  });
+});
+
 describe("dueJobs (#383)", () => {
   afterEach(() => {
     vi.restoreAllMocks();
