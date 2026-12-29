@@ -1187,9 +1187,9 @@ dependencies = [
 
 [[package]]
 name = "kanatoko"
-version = "30.1.1"
+version = "30.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b2af452befcebc8404e0655bf1c02dbd1224476f66aa1d48be9e512818ec2b08"
+checksum = "ccf8d5f32988b5680e180b3137a447b49530ac38e692f8f987529281176988e1"
 dependencies = [
  "base64 0.22.1",
  "serde",
